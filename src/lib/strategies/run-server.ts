@@ -1466,6 +1466,74 @@ export async function runStrategiesForUser(
         if (liveOpen.has(sym)) continue;
 
         const exchange = decision.exchange || "NSE";
+
+        // Keep live aligned with paper anti-churn: if paper sold this symbol
+        // today / this scan (e.g. ADANIENT), do not open a fresh live BUY.
+        if (liveRiskSoldThisRun.has(sym)) {
+          bumpReason(
+            diagnostics.skipReasons,
+            "Live: sold this scan (risk) — no immediate rebuy"
+          );
+          addScanDetail(
+            diagnostics,
+            "liveSkip",
+            decision.symbol,
+            "Sold this scan (risk) — no immediate rebuy"
+          );
+          continue;
+        }
+        if (soldThisRun.has(symKey(decision.symbol, exchange))) {
+          bumpReason(
+            diagnostics.skipReasons,
+            "Live: sold this scan (paper) — no immediate rebuy"
+          );
+          addScanDetail(
+            diagnostics,
+            "liveSkip",
+            decision.symbol,
+            "Sold this scan (paper) — no immediate rebuy"
+          );
+          continue;
+        }
+        if (dedupe.has(executionNoBuyTodayKey(decision.symbol))) {
+          bumpReason(
+            diagnostics.skipReasons,
+            "Live: NO-BUY lock today — no rebuy"
+          );
+          addScanDetail(
+            diagnostics,
+            "liveSkip",
+            decision.symbol,
+            "NO-BUY lock today — no rebuy"
+          );
+          continue;
+        }
+        const liveRebuyGate = canExecuteStrategyTrade(
+          "BUY",
+          decision.symbol,
+          exchange,
+          {
+            // Empty books: live open check is liveOpen above; we only reuse
+            // paper sell/cooldown history so paper exits don't become live entries.
+            holdings: [],
+            positions: [],
+            trades: paperState.trades ?? [],
+            settings: cronSettings,
+            soldThisRun,
+            boughtThisRun,
+            symbolCooldownUntil,
+            symbolsLockedToday,
+            ownerStrategyId: decision.ownerStrategyId,
+          }
+        );
+        if (!liveRebuyGate.allowed) {
+          const reason =
+            liveRebuyGate.reason ?? "Blocked by shared rebuy gate";
+          bumpReason(diagnostics.skipReasons, `Live: ${reason}`);
+          addScanDetail(diagnostics, "liveSkip", decision.symbol, reason);
+          continue;
+        }
+
         const capitalBook = algoCapitalBook(liveDeployed);
         const liveBuyReason =
           decision.signalReason ||
