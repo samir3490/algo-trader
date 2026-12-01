@@ -7,10 +7,19 @@ import {
 } from "@/lib/live-trading/capital-limits";
 import { listServerKiteTokens } from "@/lib/zerodha/server-token-store";
 import { todayDateKeyIST } from "@/lib/portfolio/compute-portfolio";
+import { resolveActiveLiveBroker } from "@/lib/brokers/resolve-active";
+import { loadServerDhanToken } from "@/lib/brokers/dhan/token-store";
+import {
+  dhanGetHoldings,
+  dhanGetPositions,
+} from "@/lib/brokers/dhan/client";
+import type { BrokerId } from "@/lib/brokers/types";
 
 export interface LiveBook {
   ok: boolean;
   message?: string;
+  /** Active live broker for this load (default zerodha). */
+  broker?: BrokerId;
   /** Broker positions (for order qty / display). */
   positions: LivePositionLike[];
   holdings: LiveHoldingLike[];
@@ -25,6 +34,9 @@ export interface LiveBook {
   apiKey?: string;
   accessToken?: string;
   kite?: InstanceType<typeof KiteConnect>;
+  /** Present when broker === "dhan". */
+  dhanClientId?: string;
+  dhanAccessToken?: string;
 }
 
 function readAlgoQuota(data: Record<string, unknown> | undefined): {
@@ -50,8 +62,7 @@ function readAlgoQuota(data: Record<string, unknown> | undefined): {
   };
 }
 
-/** Load Zerodha session + algo-only live quotas (not paper, not full portfolio). */
-export async function loadLiveBook(
+async function loadZerodhaLiveBook(
   db: Firestore,
   appUserId: string
 ): Promise<LiveBook> {
@@ -60,6 +71,7 @@ export async function loadLiveBook(
   if (!token) {
     return {
       ok: false,
+      broker: "zerodha",
       message: "No server Kite token — reconnect Zerodha in Settings",
       positions: [],
       holdings: [],
@@ -119,6 +131,7 @@ export async function loadLiveBook(
 
   return {
     ok: true,
+    broker: "zerodha",
     positions,
     holdings,
     openSymbols: quota.openSymbols,
@@ -131,6 +144,83 @@ export async function loadLiveBook(
     accessToken: token.accessToken,
     kite,
   };
+}
+
+async function loadDhanLiveBook(
+  db: Firestore,
+  appUserId: string
+): Promise<LiveBook> {
+  const token = await loadServerDhanToken(db, appUserId);
+  if (!token) {
+    return {
+      ok: false,
+      broker: "dhan",
+      message: "No Dhan token — save Client ID + access token in Settings",
+      positions: [],
+      holdings: [],
+      openSymbols: new Set(),
+      openCount: 0,
+      deployed: 0,
+      tradesToday: 0,
+      buyNotionalToday: 0,
+    };
+  }
+
+  const positions: LivePositionLike[] = [];
+  const holdings: LiveHoldingLike[] = [];
+
+  try {
+    for (const p of await dhanGetPositions(token)) {
+      if (p.qty <= 0) continue;
+      positions.push({ qty: p.qty, avgPrice: p.avgPrice });
+    }
+  } catch {
+    /* holdings still useful */
+  }
+
+  try {
+    for (const h of await dhanGetHoldings(token)) {
+      if (h.qty <= 0) continue;
+      holdings.push({
+        qty: h.qty,
+        quantity: h.qty,
+        avgPrice: h.avgPrice,
+      });
+    }
+  } catch {
+    /* ignore */
+  }
+
+  const quotaSnap = await db.doc(`users/${appUserId}/data/liveTrading`).get();
+  const quota = readAlgoQuota(
+    quotaSnap.exists ? (quotaSnap.data() as Record<string, unknown>) : undefined
+  );
+
+  return {
+    ok: true,
+    broker: "dhan",
+    positions,
+    holdings,
+    openSymbols: quota.openSymbols,
+    openCount: quota.openSymbols.size,
+    deployed: quota.deployed,
+    tradesToday: quota.tradesToday,
+    buyNotionalToday: quota.buyNotionalToday,
+    dhanClientId: token.clientId,
+    dhanAccessToken: token.accessToken,
+  };
+}
+
+/** Load active broker session + algo-only live quotas (not paper). */
+export async function loadLiveBook(
+  db: Firestore,
+  appUserId: string
+): Promise<LiveBook> {
+  const broker = await resolveActiveLiveBroker(db, appUserId);
+  if (broker === "dhan") {
+    return loadDhanLiveBook(db, appUserId);
+  }
+  return loadZerodhaLiveBook(db, appUserId);
 }
 
 /**

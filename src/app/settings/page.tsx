@@ -160,6 +160,8 @@ interface AppSettings {
   /** Live auto-trading automation. When mirror is on, paper values apply. */
   liveTrading: {
     mirrorPaperAutomation: boolean;
+    /** Which broker places live algo orders. Default zerodha. */
+    activeLiveBroker: "zerodha" | "dhan";
     enableRegimeWeighting: boolean;
     enableEntryConnectedExits: boolean;
     regimeAdxThreshold: number;
@@ -354,6 +356,7 @@ const defaultSettings: AppSettings = {
   },
   liveTrading: {
     mirrorPaperAutomation: false,
+    activeLiveBroker: "zerodha",
     enableRegimeWeighting: true,
     enableEntryConnectedExits: true,
     regimeAdxThreshold: 23,
@@ -476,6 +479,8 @@ function firestoreToLocal(fs: FirestoreAppSettings): AppSettings {
     },
     liveTrading: {
       mirrorPaperAutomation: fs.liveMirrorPaperAutomation === true,
+      activeLiveBroker:
+        fs.activeLiveBroker === "dhan" ? "dhan" : "zerodha",
       enableRegimeWeighting:
         fs.liveEnableRegimeWeighting ?? fs.enableRegimeWeighting !== false,
       enableEntryConnectedExits:
@@ -559,6 +564,7 @@ function localToFirestore(s: AppSettings): Partial<FirestoreAppSettings> {
     regimeAdxSlopeWindow: 5,
     momentumRsiOverbought: s.marketRegime.momentumRsiOverbought,
     liveMirrorPaperAutomation: s.liveTrading.mirrorPaperAutomation,
+    activeLiveBroker: s.liveTrading.activeLiveBroker,
     liveAutoTradingEnabled: s.liveRules.autoTradingEnabled,
     liveRuleFixedOrderNotional: s.liveRules.fixedOrderNotional,
     liveRuleBasicExits2and5: s.liveRules.basicExits2and5,
@@ -650,6 +656,16 @@ function SettingsContent() {
   // Available Kite Connect app credentials
   const [availableApps, setAvailableApps] = useState<{ index: number; label: string; apiKeyPrefix: string }[]>([]);
 
+  // Dhan (optional second broker — does not replace Zerodha)
+  const [dhanClientId, setDhanClientId] = useState("");
+  const [dhanAccessToken, setDhanAccessToken] = useState("");
+  const [dhanStatus, setDhanStatus] = useState<{
+    connected: boolean;
+    message?: string;
+    clientId?: string;
+  } | null>(null);
+  const [dhanSaving, setDhanSaving] = useState(false);
+
   useEffect(() => {
     if (!user) return;
 
@@ -676,6 +692,7 @@ function SettingsContent() {
 
     loadFromFirestore();
     loadAccounts();
+    void loadDhanStatus();
     loadCredentials();
   }, [user]);
 
@@ -1007,6 +1024,85 @@ function SettingsContent() {
       });
     } catch (e) {
       console.warn("Failed to persist Kite token for live auto-trading:", e);
+    }
+  }
+
+  async function loadDhanStatus() {
+    if (!user) return;
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch("/api/dhan/status", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      setDhanStatus({
+        connected: Boolean(data.connected),
+        message: data.message || data.error,
+        clientId: data.clientId,
+      });
+      if (data.clientId) setDhanClientId(String(data.clientId));
+    } catch {
+      setDhanStatus({ connected: false, message: "Could not load Dhan status" });
+    }
+  }
+
+  async function handleSaveDhanToken() {
+    if (!user) return;
+    setDhanSaving(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch("/api/dhan/persist-token", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          clientId: dhanClientId,
+          accessToken: dhanAccessToken,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) {
+        setToastError(true);
+        setToast(data.error || "Failed to save Dhan token");
+        return;
+      }
+      setDhanAccessToken("");
+      setToastError(false);
+      setToast("Dhan token saved — set Active live broker to Dhan when ready");
+      await loadDhanStatus();
+    } catch (e) {
+      setToastError(true);
+      setToast(e instanceof Error ? e.message : "Dhan save failed");
+    } finally {
+      setDhanSaving(false);
+    }
+  }
+
+  async function handleClearDhanToken() {
+    if (!user) return;
+    setDhanSaving(true);
+    try {
+      const token = await user.getIdToken();
+      await fetch("/api/dhan/persist-token", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ clear: true }),
+      });
+      setDhanStatus({ connected: false });
+      setDhanAccessToken("");
+      updateSettings("liveTrading", { activeLiveBroker: "zerodha" });
+      setToastError(false);
+      setToast("Dhan disconnected — active broker reset to Zerodha");
+    } catch (e) {
+      setToastError(true);
+      setToast(e instanceof Error ? e.message : "Dhan clear failed");
+    } finally {
+      setDhanSaving(false);
     }
   }
 
@@ -1613,6 +1709,124 @@ function SettingsContent() {
                   </div>
                 )}
               </div>
+            </div>
+          </section>
+
+          {/* ── Dhan (optional second broker) ───────────────────────────── */}
+          <section className="card border-sky-200">
+            <div className="flex items-start gap-3 mb-4">
+              <div className="rounded-lg bg-sky-100 p-2">
+                <Link2 className="h-5 w-5 text-sky-800" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-lg font-semibold text-text-primary">
+                  Dhan (optional second broker)
+                </h2>
+                <p className="text-xs text-text-secondary mt-1">
+                  Additive to Zerodha — does not remove or change your Kite setup.
+                  Generate an access token from{" "}
+                  <a
+                    href="https://dhanhq.co/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                  >
+                    dhanhq.co
+                  </a>{" "}
+                  / web.dhan.co → DhanHQ APIs. Tokens are still ~24h (SEBI); Dhan
+                  supports API key + TOTP renewal without a daily browser login
+                  like Kite.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 mb-4">
+              <div>
+                <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                  Active live broker
+                </label>
+                <select
+                  value={settings.liveTrading.activeLiveBroker}
+                  onChange={(e) =>
+                    updateSettings("liveTrading", {
+                      activeLiveBroker:
+                        e.target.value === "dhan" ? "dhan" : "zerodha",
+                    })
+                  }
+                  className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                >
+                  <option value="zerodha">Zerodha (default)</option>
+                  <option value="dhan">Dhan</option>
+                </select>
+                <p className="text-[11px] text-text-tertiary mt-1">
+                  Cron live buys/sells use this broker only. Save settings after
+                  changing.
+                </p>
+              </div>
+              <div className="rounded-lg border border-border bg-bg-tertiary/40 px-3 py-2 text-xs text-text-secondary">
+                <p className="font-medium text-text-primary">Status</p>
+                <p className="mt-1">
+                  {dhanStatus?.connected
+                    ? `Connected · ${dhanStatus.clientId || "client saved"}`
+                    : dhanStatus?.message || "Not connected"}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                  Dhan Client ID
+                </label>
+                <input
+                  type="text"
+                  value={dhanClientId}
+                  onChange={(e) => setDhanClientId(e.target.value)}
+                  placeholder="Your dhanClientId"
+                  className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                  Access token
+                </label>
+                <input
+                  type="password"
+                  value={dhanAccessToken}
+                  onChange={(e) => setDhanAccessToken(e.target.value)}
+                  placeholder="Paste fresh access token"
+                  className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  autoComplete="off"
+                />
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void handleSaveDhanToken()}
+                disabled={
+                  dhanSaving || !dhanClientId.trim() || !dhanAccessToken.trim()
+                }
+                className="rounded-md bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+              >
+                {dhanSaving ? "Saving…" : "Save Dhan token"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void loadDhanStatus()}
+                className="rounded-md border border-border px-3 py-1.5 text-xs font-medium text-text-secondary hover:bg-bg-tertiary"
+              >
+                Refresh status
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleClearDhanToken()}
+                disabled={dhanSaving}
+                className="rounded-md border border-loss/30 px-3 py-1.5 text-xs font-medium text-loss hover:bg-loss/10 disabled:opacity-50"
+              >
+                Disconnect Dhan
+              </button>
             </div>
           </section>
 

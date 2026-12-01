@@ -118,10 +118,17 @@ export async function applyLiveRiskExits(
   }
 
   const book = await loadLiveBook(db, userId);
-  if (!book.ok || !book.kite) {
+  if (!book.ok) {
     skips.push({
       symbol: "*",
       message: book.message || "Live book unavailable for risk exits",
+    });
+    return { exits, skips, peaksUpdated: 0 };
+  }
+  if (book.broker !== "dhan" && !book.kite) {
+    skips.push({
+      symbol: "*",
+      message: book.message || "Zerodha session unavailable for risk exits",
     });
     return { exits, skips, peaksUpdated: 0 };
   }
@@ -131,23 +138,48 @@ export async function applyLiveRiskExits(
     return { exits, skips, peaksUpdated: 0 };
   }
 
-  let holdingsRaw: unknown = [];
-  let positionsRaw: unknown = { net: [] };
-  try {
-    holdingsRaw = await book.kite.getHoldings();
-  } catch {
-    /* positions may still work */
+  let lots: BrokerLot[] = [];
+  if (book.broker === "dhan" && book.dhanClientId && book.dhanAccessToken) {
+    try {
+      const { dhanGetHoldings, dhanGetPositions } = await import(
+        "@/lib/brokers/dhan/client"
+      );
+      const creds = {
+        clientId: book.dhanClientId,
+        accessToken: book.dhanAccessToken,
+      };
+      lots = [
+        ...(await dhanGetPositions(creds)),
+        ...(await dhanGetHoldings(creds)),
+      ];
+    } catch (e) {
+      skips.push({
+        symbol: "*",
+        message:
+          e instanceof Error
+            ? `Dhan lots failed: ${e.message}`
+            : "Dhan lots failed",
+      });
+      return { exits, skips, peaksUpdated: 0 };
+    }
+  } else {
+    let holdingsRaw: unknown = [];
+    let positionsRaw: unknown = { net: [] };
+    try {
+      holdingsRaw = await book.kite!.getHoldings();
+    } catch {
+      /* positions may still work */
+    }
+    try {
+      positionsRaw = await book.kite!.getPositions();
+    } catch {
+      /* ignore */
+    }
+    lots = [
+      ...lotsFromKitePositions(positionsRaw),
+      ...lotsFromKiteHoldings(holdingsRaw),
+    ];
   }
-  try {
-    positionsRaw = await book.kite.getPositions();
-  } catch {
-    /* ignore */
-  }
-
-  const lots: BrokerLot[] = [
-    ...lotsFromKitePositions(positionsRaw),
-    ...lotsFromKiteHoldings(holdingsRaw),
-  ];
 
   let peaks =
     options?.algoPeaks ?? (await loadAlgoPeaks(db, userId));

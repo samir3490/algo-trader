@@ -27,6 +27,11 @@ import {
   lotsFromKitePositions,
   type BrokerLot,
 } from "@/lib/live-trading/broker-lots";
+import {
+  dhanGetHoldings,
+  dhanGetPositions,
+  dhanPlaceMarketOrder,
+} from "@/lib/brokers/dhan/client";
 
 export interface LiveAlgoOrderResult {
   ok: boolean;
@@ -36,7 +41,7 @@ export interface LiveAlgoOrderResult {
   qty?: number;
 }
 
-async function resolveLiveSellLot(
+async function resolveZerodhaSellLot(
   kite: NonNullable<Awaited<ReturnType<typeof loadLiveBook>>["kite"]>,
   symbol: string,
   product?: string
@@ -49,6 +54,27 @@ async function resolveLiveSellLot(
   }
   try {
     lots.push(...lotsFromKiteHoldings(await kite.getHoldings()));
+  } catch {
+    /* ignore */
+  }
+  return findSellLot(lots, symbol, product);
+}
+
+async function resolveDhanSellLot(
+  clientId: string,
+  accessToken: string,
+  symbol: string,
+  product?: string
+): Promise<BrokerLot | null> {
+  const creds = { clientId, accessToken };
+  const lots: BrokerLot[] = [];
+  try {
+    lots.push(...(await dhanGetPositions(creds)));
+  } catch {
+    /* holdings may still work */
+  }
+  try {
+    lots.push(...(await dhanGetHoldings(creds)));
   } catch {
     /* ignore */
   }
@@ -91,11 +117,29 @@ export async function placeLiveAlgoOrder(
   }
 
   const book = await loadLiveBook(db, appUserId);
-  if (!book.ok || !book.kite) {
+  const broker = book.broker ?? "zerodha";
+  if (!book.ok) {
     return {
       ok: false,
       skipped: true,
       message: book.message || "Could not load live broker book",
+    };
+  }
+  if (broker === "zerodha" && !book.kite) {
+    return {
+      ok: false,
+      skipped: true,
+      message: book.message || "Could not load Zerodha session",
+    };
+  }
+  if (
+    broker === "dhan" &&
+    (!book.dhanClientId || !book.dhanAccessToken)
+  ) {
+    return {
+      ok: false,
+      skipped: true,
+      message: book.message || "Could not load Dhan session",
     };
   }
 
@@ -132,7 +176,15 @@ export async function placeLiveAlgoOrder(
       qty = qtyForLiveNotional(notional, price);
     }
   } else {
-    const lot = await resolveLiveSellLot(kite, input.symbol, product);
+    const lot =
+      broker === "dhan"
+        ? await resolveDhanSellLot(
+            book.dhanClientId!,
+            book.dhanAccessToken!,
+            input.symbol,
+            product
+          )
+        : await resolveZerodhaSellLot(kite!, input.symbol, product);
     if (lot) {
       sellEntryPrice = lot.avgPrice > 0 ? lot.avgPrice : 0;
       if (qty <= 0) qty = lot.qty;
@@ -183,31 +235,57 @@ export async function placeLiveAlgoOrder(
     .replace(/[^a-zA-Z0-9 _-]/g, "")
     .trim()
     .slice(0, 20);
-  const orderParams = {
-    tradingsymbol: input.symbol.toUpperCase(),
-    exchange: input.exchange || "NSE",
-    transaction_type: input.side,
-    order_type: "MARKET",
-    quantity: qty,
-    product,
-    validity: "DAY",
-    market_protection: -1,
-    ...(strategyTag ? { tag: strategyTag } : {}),
-  };
 
   try {
     let orderId: string | undefined;
-    // Vercel IPs are blocked by Kite — always prefer the static-IP proxy when set.
-    if (isZerodhaProxyConfigured() && book.apiKey && book.accessToken) {
-      const proxyResult = await placeOrderViaZerodhaProxy(
-        book.apiKey,
-        book.accessToken,
-        orderParams
+
+    if (broker === "dhan") {
+      const dhanResult = await dhanPlaceMarketOrder(
+        {
+          clientId: book.dhanClientId!,
+          accessToken: book.dhanAccessToken!,
+        },
+        {
+          side: input.side,
+          symbol: input.symbol,
+          exchange: input.exchange || "NSE",
+          qty,
+          product,
+          orderType: "MARKET",
+          reason: input.reason,
+        }
       );
-      orderId = extractProxyOrderId(proxyResult);
+      if (!dhanResult.ok) {
+        return {
+          ok: false,
+          message: dhanResult.message || "Dhan order failed",
+        };
+      }
+      orderId = dhanResult.orderId;
     } else {
-      const result = await kite.placeOrder("regular", orderParams as any);
-      orderId = result.order_id;
+      const orderParams = {
+        tradingsymbol: input.symbol.toUpperCase(),
+        exchange: input.exchange || "NSE",
+        transaction_type: input.side,
+        order_type: "MARKET",
+        quantity: qty,
+        product,
+        validity: "DAY",
+        market_protection: -1,
+        ...(strategyTag ? { tag: strategyTag } : {}),
+      };
+      // Vercel IPs are blocked by Kite — always prefer the static-IP proxy when set.
+      if (isZerodhaProxyConfigured() && book.apiKey && book.accessToken) {
+        const proxyResult = await placeOrderViaZerodhaProxy(
+          book.apiKey,
+          book.accessToken,
+          orderParams
+        );
+        orderId = extractProxyOrderId(proxyResult);
+      } else {
+        const result = await kite!.placeOrder("regular", orderParams as any);
+        orderId = result.order_id;
+      }
     }
 
     if (!orderId) {
@@ -220,7 +298,7 @@ export async function placeLiveAlgoOrder(
       symbol: input.symbol,
       qty,
       price,
-      kiteUserId: book.kiteUserId,
+      kiteUserId: book.kiteUserId || book.dhanClientId,
     });
 
     try {

@@ -376,8 +376,13 @@ export interface AppSettings {
   liveOrderNotional: number;
   /** Max ₹ total deployed in live positions/holdings for algo buys (default ₹50,000). */
   liveCapitalLimit: number;
-  /** Master switch: cron may place real Zerodha orders when ENABLE_LIVE_TRADING is also true. */
+  /** Master switch: cron may place real broker orders when ENABLE_LIVE_TRADING is also true. */
   liveAutoTradingEnabled: boolean;
+  /**
+   * Which broker executes live algo orders. Default zerodha — existing setup unchanged.
+   * Set to "dhan" after connecting Dhan in Settings.
+   */
+  activeLiveBroker?: "zerodha" | "dhan";
   liveRuleFixedOrderNotional: boolean;
   liveRuleBasicExits2and5: boolean;
   liveRuleMaxPositions10: boolean;
@@ -514,6 +519,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   liveOrderNotional: 5_000,
   liveCapitalLimit: 50_000,
   liveAutoTradingEnabled: false,
+  activeLiveBroker: "zerodha",
   liveRuleFixedOrderNotional: true,
   liveRuleBasicExits2and5: true,
   liveRuleMaxPositions10: true,

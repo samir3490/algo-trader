@@ -767,6 +767,27 @@ export async function runStrategiesForUser(
           ...lotsFromKitePositions(positionsRaw),
           ...lotsFromKiteHoldings(holdingsRaw),
         ];
+      } else if (
+        liveBook.ok &&
+        liveBook.broker === "dhan" &&
+        liveBook.dhanClientId &&
+        liveBook.dhanAccessToken
+      ) {
+        try {
+          const { dhanGetHoldings, dhanGetPositions } = await import(
+            "@/lib/brokers/dhan/client"
+          );
+          const creds = {
+            clientId: liveBook.dhanClientId,
+            accessToken: liveBook.dhanAccessToken,
+          };
+          brokerLots = [
+            ...(await dhanGetPositions(creds)),
+            ...(await dhanGetHoldings(creds)),
+          ];
+        } catch {
+          /* ignore */
+        }
       }
     }
 

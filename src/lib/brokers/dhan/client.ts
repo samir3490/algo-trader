@@ -1,0 +1,217 @@
+import type {
+  BrokerLotLike,
+  BrokerPlaceOrderInput,
+  BrokerPlaceOrderResult,
+} from "@/lib/brokers/types";
+import {
+  exchangeToDhanSegment,
+  resolveDhanSecurityId,
+} from "@/lib/brokers/dhan/instruments";
+
+const DHAN_API_BASE = "https://api.dhan.co/v2";
+
+export interface DhanCredentials {
+  clientId: string;
+  accessToken: string;
+}
+
+function headers(creds: DhanCredentials): Record<string, string> {
+  return {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+    "access-token": creds.accessToken,
+    "dhanClientId": creds.clientId,
+  };
+}
+
+async function dhanFetch<T>(
+  creds: DhanCredentials,
+  path: string,
+  init?: RequestInit
+): Promise<{ ok: boolean; status: number; data: T | null; raw: string }> {
+  const res = await fetch(`${DHAN_API_BASE}${path}`, {
+    ...init,
+    headers: {
+      ...headers(creds),
+      ...(init?.headers || {}),
+    },
+    cache: "no-store",
+  });
+  const raw = await res.text();
+  let data: T | null = null;
+  try {
+    data = raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    data = null;
+  }
+  return { ok: res.ok, status: res.status, data, raw };
+}
+
+function num(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function productFromDhan(p: unknown): string {
+  const s = String(p || "CNC").toUpperCase();
+  if (s.includes("INTRADAY") || s === "MIS" || s === "INTRA") return "MIS";
+  if (s.includes("MARGIN") || s === "NRML") return "NRML";
+  return "CNC";
+}
+
+function symbolFromRow(row: Record<string, unknown>): string {
+  return String(
+    row.tradingSymbol || row.symbol || row.securityId || ""
+  )
+    .trim()
+    .toUpperCase();
+}
+
+export async function dhanGetProfile(
+  creds: DhanCredentials
+): Promise<{ ok: boolean; message?: string; clientId?: string }> {
+  // Lightweight auth check — fund limits requires a valid token.
+  const res = await dhanFetch<Record<string, unknown>>(creds, "/fundlimit");
+  if (!res.ok) {
+    return {
+      ok: false,
+      message:
+        (res.data as { errorMessage?: string } | null)?.errorMessage ||
+        `Dhan auth failed (HTTP ${res.status})`,
+    };
+  }
+  return { ok: true, clientId: creds.clientId };
+}
+
+export async function dhanGetHoldings(
+  creds: DhanCredentials
+): Promise<BrokerLotLike[]> {
+  const res = await dhanFetch<unknown>(creds, "/holdings");
+  if (!res.ok) return [];
+  const list = Array.isArray(res.data)
+    ? res.data
+    : Array.isArray((res.data as { data?: unknown })?.data)
+      ? ((res.data as { data: unknown[] }).data)
+      : [];
+  const out: BrokerLotLike[] = [];
+  for (const row of list) {
+    const h = row as Record<string, unknown>;
+    const symbol = symbolFromRow(h);
+    const qty = Math.floor(
+      num(h.availableQty ?? h.quantity ?? h.qty ?? h.totalQty)
+    );
+    if (!symbol || qty <= 0) continue;
+    const avgPrice = num(h.avgCostPrice ?? h.averagePrice ?? h.avgPrice);
+    const ltp = num(h.lastTradedPrice ?? h.ltp ?? h.lastPrice) || avgPrice;
+    out.push({
+      symbol,
+      exchange: "NSE",
+      qty,
+      avgPrice,
+      ltp,
+      product: "CNC",
+      source: "holding",
+    });
+  }
+  return out;
+}
+
+export async function dhanGetPositions(
+  creds: DhanCredentials
+): Promise<BrokerLotLike[]> {
+  const res = await dhanFetch<unknown>(creds, "/positions");
+  if (!res.ok) return [];
+  const list = Array.isArray(res.data)
+    ? res.data
+    : Array.isArray((res.data as { data?: unknown })?.data)
+      ? ((res.data as { data: unknown[] }).data)
+      : [];
+  const out: BrokerLotLike[] = [];
+  for (const row of list) {
+    const p = row as Record<string, unknown>;
+    const symbol = symbolFromRow(p);
+    const qty = Math.floor(num(p.netQty ?? p.quantity ?? p.qty));
+    if (!symbol || qty === 0) continue;
+    if (qty < 0) continue; // short — algo path is long-only today
+    const avgPrice = num(p.costPrice ?? p.averagePrice ?? p.avgPrice);
+    const ltp = num(p.lastTradedPrice ?? p.ltp ?? p.lastPrice) || avgPrice;
+    out.push({
+      symbol,
+      exchange: String(p.exchangeSegment || "NSE_EQ").includes("BSE")
+        ? "BSE"
+        : "NSE",
+      qty,
+      avgPrice,
+      ltp,
+      product: productFromDhan(p.productType ?? p.product),
+      source: "position",
+    });
+  }
+  return out;
+}
+
+export async function dhanPlaceMarketOrder(
+  creds: DhanCredentials,
+  input: BrokerPlaceOrderInput
+): Promise<BrokerPlaceOrderResult> {
+  const resolved = await resolveDhanSecurityId(input.symbol, input.exchange);
+  if (!resolved) {
+    return {
+      ok: false,
+      broker: "dhan",
+      message: `Dhan: no securityId for ${input.symbol} (${input.exchange || "NSE"})`,
+    };
+  }
+
+  const product = (input.product || "CNC").toUpperCase();
+  const productType =
+    product === "MIS" || product === "INTRADAY"
+      ? "INTRADAY"
+      : product === "NRML"
+        ? "MARGIN"
+        : "CNC";
+
+  const body = {
+    dhanClientId: creds.clientId,
+    transactionType: input.side,
+    exchangeSegment:
+      resolved.exchangeSegment || exchangeToDhanSegment(input.exchange),
+    productType,
+    orderType: input.orderType === "LIMIT" ? "LIMIT" : "MARKET",
+    validity: "DAY",
+    securityId: resolved.securityId,
+    quantity: Math.floor(input.qty),
+    ...(input.orderType === "LIMIT" && input.price
+      ? { price: input.price }
+      : { price: 0 }),
+  };
+
+  const res = await dhanFetch<Record<string, unknown>>(creds, "/orders", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    const msg =
+      (res.data as { errorMessage?: string; remarks?: string } | null)
+        ?.errorMessage ||
+      (res.data as { remarks?: string } | null)?.remarks ||
+      res.raw.slice(0, 200) ||
+      `Dhan order failed (HTTP ${res.status})`;
+    return { ok: false, broker: "dhan", message: msg };
+  }
+
+  const orderId = String(
+    (res.data as { orderId?: string; data?: { orderId?: string } } | null)
+      ?.orderId ||
+      (res.data as { data?: { orderId?: string } } | null)?.data?.orderId ||
+      ""
+  );
+
+  return {
+    ok: true,
+    broker: "dhan",
+    orderId: orderId || undefined,
+    message: orderId ? `Dhan order ${orderId}` : "Dhan order placed",
+  };
+}
