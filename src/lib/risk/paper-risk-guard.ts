@@ -16,6 +16,7 @@ import {
   computeZerodhaCharges,
   type ZerodhaProduct,
 } from "@/lib/brokerage/zerodha-charges";
+import { CA_GAP_GUARD_PERCENT } from "@/lib/corporate-actions/types";
 
 export type RiskExitReason =
   | "stop_loss"
@@ -24,6 +25,17 @@ export type RiskExitReason =
   | "trailing_stop"
   | "max_hold_days"
   | "no_progress";
+
+/** Optional market context — used to avoid false stops on split/bonus gaps. */
+export interface RiskExitMarketContext {
+  /** Session day change % vs previous close (e.g. Yahoo). */
+  dayChangePercent?: number;
+  /**
+   * When true (default), a ≤ −40% day gap suppresses stop/trail exits
+   * until corporate-action adjustment runs.
+   */
+  caGapGuard?: boolean;
+}
 
 export interface RiskExitSignal {
   symbol: string;
@@ -88,12 +100,16 @@ export function evaluateHoldingRiskExit(
     | "squareOffTime"
     | "paperDefaultProduct"
   >,
-  now = new Date()
+  now = new Date(),
+  market?: RiskExitMarketContext
 ): RiskExitSignal | null {
   const pnlPercent = holdingPnlPercent(holding.avgPrice, holding.ltp);
 
   if (settings.autoStopLoss && settings.stopLossPercent > 0) {
     if (pnlPercent <= -settings.stopLossPercent) {
+      if (shouldSuppressExitForCaGap(market)) {
+        return null;
+      }
       return {
         symbol: holding.symbol,
         exchange: holding.exchange,
@@ -122,16 +138,30 @@ export function evaluateHoldingRiskExit(
   return null;
 }
 
+/** True when the day move looks like an unadjusted split/bonus, not a real crash. */
+export function shouldSuppressExitForCaGap(
+  ctx?: RiskExitMarketContext
+): boolean {
+  if (ctx?.caGapGuard === false) return false;
+  const dayPct = ctx?.dayChangePercent;
+  if (dayPct == null || !Number.isFinite(dayPct)) return false;
+  return dayPct <= -CA_GAP_GUARD_PERCENT;
+}
+
 /** Stop loss — checked first on losses; overrides trailing stop and time exits. */
 export function evaluateStopLossExit(
   position: PaperPosition,
-  settings: Pick<AppSettings, "stopLossPercent" | "autoStopLoss">
+  settings: Pick<AppSettings, "stopLossPercent" | "autoStopLoss">,
+  market?: RiskExitMarketContext
 ): RiskExitSignal | null {
   const threshold = settings.stopLossPercent ?? 0;
   if (threshold <= 0 || settings.autoStopLoss === false) return null;
 
   const pnlPercent = holdingPnlPercent(position.entryPrice, position.ltp);
   if (pnlPercent <= -threshold) {
+    if (shouldSuppressExitForCaGap(market)) {
+      return null;
+    }
     return {
       symbol: position.symbol,
       exchange: position.exchange,
@@ -226,9 +256,10 @@ export function meetsStrategySellProfitTarget(
 export function evaluatePositionRiskExit(
   position: PaperPosition,
   settings: AppSettings,
-  now = new Date()
+  now = new Date(),
+  market?: RiskExitMarketContext
 ): RiskExitSignal | null {
-  const stopLoss = evaluateStopLossExit(position, settings);
+  const stopLoss = evaluateStopLossExit(position, settings, market);
   if (stopLoss) return stopLoss;
 
   const pnlPercent = holdingPnlPercent(position.entryPrice, position.ltp);
@@ -246,6 +277,10 @@ export function evaluatePositionRiskExit(
   ) {
     const floor = peak * (1 - trailPct / 100);
     if (position.ltp > 0 && position.ltp <= floor) {
+      // Unadjusted peak after bonus/split looks like a trail hit — hold until CA sync.
+      if (shouldSuppressExitForCaGap(market)) {
+        return null;
+      }
       const peakPct = peakProfitPercent(position);
       const stage =
         settings.autoTakeProfit !== false &&
@@ -321,10 +356,18 @@ export function ratchetPositionPeakPrices(
 export function scanPaperHoldingsForRiskExits(
   holdings: PaperHoldingLike[],
   settings: AppSettings,
-  now = new Date()
+  now = new Date(),
+  marketBySymbol?: Record<string, RiskExitMarketContext>
 ): RiskExitSignal[] {
   return holdings
-    .map((h) => evaluateHoldingRiskExit(h, settings, now))
+    .map((h) =>
+      evaluateHoldingRiskExit(
+        h,
+        settings,
+        now,
+        marketBySymbol?.[h.symbol.trim().toUpperCase()]
+      )
+    )
     .filter((x): x is RiskExitSignal => x != null);
 }
 
@@ -478,14 +521,20 @@ export function paperSellHolding(
 export function applyPaperRiskExits(
   state: PaperTradingState,
   settings: AppSettings,
-  now = new Date()
+  now = new Date(),
+  marketBySymbol?: Record<string, RiskExitMarketContext>
 ): { state: PaperTradingState; exits: RiskExitSignal[] } {
   let current = ensurePositions(state);
   const exits: RiskExitSignal[] = [];
   const open = getOpenPositions(current);
 
   for (const position of open) {
-    const signal = evaluatePositionRiskExit(position, settings, now);
+    const signal = evaluatePositionRiskExit(
+      position,
+      settings,
+      now,
+      marketBySymbol?.[position.symbol.trim().toUpperCase()]
+    );
     if (!signal) continue;
 
     const exitReason = mapRiskExitToReason(signal.reason);
@@ -525,7 +574,8 @@ export function applyPaperRiskExits(
     for (const signal of scanPaperHoldingsForRiskExits(
       current.holdings ?? [],
       settings,
-      now
+      now,
+      marketBySymbol
     )) {
       const holding = (current.holdings ?? []).find(
         (h) =>

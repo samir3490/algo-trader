@@ -4,6 +4,7 @@ import type { AppSettings } from "@/lib/firebase";
 import {
   evaluatePositionRiskExit,
   holdingPnlPercent,
+  type RiskExitMarketContext,
   type RiskExitSignal,
 } from "@/lib/risk/paper-risk-guard";
 import type { PaperPosition } from "@/lib/portfolio/types";
@@ -17,6 +18,8 @@ import { loadLiveBook } from "@/lib/live-trading/live-book";
 import { placeLiveAlgoOrder } from "@/lib/live-trading/place-live-algo-order";
 import { isLiveRuleOn } from "@/lib/settings/live-rules";
 import { fetchYahooQuote } from "@/lib/market-data/yahoo";
+import { syncCorporateActions } from "@/lib/corporate-actions/sync";
+import { dayChangePercent } from "@/lib/corporate-actions/detect";
 
 export interface LiveRiskExitResult {
   exits: (RiskExitSignal & { qty?: number; price?: number; orderId?: string })[];
@@ -101,6 +104,10 @@ export async function applyLiveRiskExits(
     /** Symbols already sold live this run (skip duplicate). */
     alreadySold?: Set<string>;
     now?: Date;
+    /** Day change % from prior corporate-action sync (shared with paper). */
+    dayChangeBySymbol?: Record<string, number>;
+    /** Pre-adjusted peaks from corporate-action sync. */
+    algoPeaks?: Record<string, number>;
   }
 ): Promise<LiveRiskExitResult> {
   const exits: LiveRiskExitResult["exits"] = [];
@@ -142,11 +149,36 @@ export async function applyLiveRiskExits(
     ...lotsFromKiteHoldings(holdingsRaw),
   ];
 
-  const peaks = await loadAlgoPeaks(db, userId);
+  let peaks =
+    options?.algoPeaks ?? (await loadAlgoPeaks(db, userId));
   let peaksDirty = false;
+  const dayChangeBySymbol: Record<string, number> = {
+    ...(options?.dayChangeBySymbol ?? {}),
+  };
   const already = options?.alreadySold ?? new Set<string>();
   const product = settings.defaultProduct || "CNC";
   const now = options?.now ?? new Date();
+
+  // Adjust live peaks + persist CA events (also reusable by paper on next sync).
+  if (!options?.algoPeaks) {
+    try {
+      const ca = await syncCorporateActions({
+        db,
+        userId,
+        paperState: { balance: 0, holdings: [], positions: [], trades: [] },
+        brokerLots: lots,
+        livePeaks: peaks,
+        now,
+      });
+      peaks = ca.livePeaks;
+      if (ca.livePeaksChanged) peaksDirty = true;
+      for (const [sym, pct] of Object.entries(ca.dayChangeBySymbol)) {
+        dayChangeBySymbol[sym] = pct;
+      }
+    } catch (e) {
+      console.error("Live corporate-action sync failed:", e);
+    }
+  }
 
   for (const sym of openSymbols) {
     if (already.has(sym)) continue;
@@ -168,8 +200,24 @@ export async function applyLiveRiskExits(
       peaksDirty = true;
     }
 
+    if (dayChangeBySymbol[sym] == null && priced.ltp > 0) {
+      try {
+        const q = await fetchYahooQuote(priced.symbol, priced.exchange);
+        if (q?.close && q.lastPrice) {
+          dayChangeBySymbol[sym] = dayChangePercent(q.close, q.lastPrice);
+        }
+      } catch {
+        /* keep undefined */
+      }
+    }
+
+    const market: RiskExitMarketContext | undefined =
+      dayChangeBySymbol[sym] != null
+        ? { dayChangePercent: dayChangeBySymbol[sym], caGapGuard: true }
+        : undefined;
+
     const position = asPosition(priced, peaks[sym] ?? nextPeak);
-    const signal = evaluatePositionRiskExit(position, settings, now);
+    const signal = evaluatePositionRiskExit(position, settings, now, market);
     if (!signal) continue;
 
     const liveSell = await placeLiveAlgoOrder(db, userId, {

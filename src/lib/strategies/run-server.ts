@@ -10,7 +10,14 @@ import {
 import {
   applyPaperRiskExits,
   ratchetPositionPeakPrices,
+  type RiskExitMarketContext,
 } from "@/lib/risk/paper-risk-guard";
+import { syncCorporateActions } from "@/lib/corporate-actions/sync";
+import {
+  lotsFromKiteHoldings,
+  lotsFromKitePositions,
+  type BrokerLot,
+} from "@/lib/live-trading/broker-lots";
 import { exitCategoryLabel } from "@/lib/portfolio/exit-label";
 import { scanStrategiesForSignals } from "@/lib/strategies/scan-signals";
 import {
@@ -731,8 +738,74 @@ export async function runStrategiesForUser(
     await persistPaperState(db, userId, paperState, recentOrders);
   }
 
+  // Corporate actions (bonus/split): adjust paper qty/cost/peaks using calendar,
+  // Zerodha holdings vs paper, and large price-gap inference. Live detections
+  // are persisted and reused for paper (and vice versa).
+  let caDayChangeBySymbol: Record<string, number> = {};
+  let caLivePeaks: Record<string, number> | undefined;
+  try {
+    let brokerLots: BrokerLot[] = [];
+    if (
+      isLiveTradingEnabled() &&
+      isLiveRuleOn(userSettings, "liveAutoTradingEnabled")
+    ) {
+      const liveBook = await loadLiveBook(db, userId);
+      if (liveBook.ok && liveBook.kite) {
+        let holdingsRaw: unknown = [];
+        let positionsRaw: unknown = { net: [] };
+        try {
+          holdingsRaw = await liveBook.kite.getHoldings();
+        } catch {
+          /* ignore */
+        }
+        try {
+          positionsRaw = await liveBook.kite.getPositions();
+        } catch {
+          /* ignore */
+        }
+        brokerLots = [
+          ...lotsFromKitePositions(positionsRaw),
+          ...lotsFromKiteHoldings(holdingsRaw),
+        ];
+      }
+    }
+
+    const ca = await syncCorporateActions({
+      db,
+      userId,
+      paperState,
+      brokerLots,
+    });
+    caDayChangeBySymbol = ca.dayChangeBySymbol;
+    caLivePeaks = ca.livePeaks;
+    if (ca.paperApplied.length > 0) {
+      paperState = ensurePositions(ca.paperState);
+      await persistPaperState(db, userId, paperState, recentOrders);
+      for (const ev of ca.paperApplied) {
+        addScanDetail(
+          diagnostics,
+          "priceCorrected",
+          ev.symbol,
+          `Corporate action ×${ev.ratio} (${ev.source}${ev.note ? ` · ${ev.note}` : ""}) — qty/cost/peaks adjusted`
+        );
+      }
+    }
+  } catch (e) {
+    console.error("Corporate-action sync failed:", e);
+  }
+
+  const marketBySymbol: Record<string, RiskExitMarketContext> = {};
+  for (const [sym, pct] of Object.entries(caDayChangeBySymbol)) {
+    marketBySymbol[sym] = { dayChangePercent: pct, caGapGuard: true };
+  }
+
   const tradesBeforeRisk = paperState.trades ?? [];
-  const riskResult = applyPaperRiskExits(paperState, cronSettings);
+  const riskResult = applyPaperRiskExits(
+    paperState,
+    cronSettings,
+    new Date(),
+    marketBySymbol
+  );
   if (riskResult.exits.length > 0) {
     const beforeIds = new Set(tradesBeforeRisk.map((t) => t.id));
     const enrichedTrades = (riskResult.state.trades ?? []).map((t) => {
@@ -884,6 +957,8 @@ export async function runStrategiesForUser(
     try {
       const liveRisk = await applyLiveRiskExits(db, userId, liveRiskSettings, {
         alreadySold: liveRiskSoldThisRun,
+        dayChangeBySymbol: caDayChangeBySymbol,
+        algoPeaks: caLivePeaks,
       });
       for (const exit of liveRisk.exits) {
         diagnostics.liveSignals += 1;
