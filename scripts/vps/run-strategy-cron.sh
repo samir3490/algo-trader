@@ -43,9 +43,10 @@ if [[ "$HTTP" == "200" ]]; then
   if [[ -f "$LATCH" ]]; then
     rm -f "$LATCH"
     bash "$ALERT" \
-      "✅ Algo cron recovered" \
+      "Algo cron recovered" \
       "Time (UTC): ${START}
-HTTP 200 again after earlier failures." || true
+HTTP 200 again after earlier failures." \
+      "ops_recovered" || true
   fi
   exit 0
 fi
@@ -63,14 +64,15 @@ fi
 if [[ "$SHOULD_ALERT" -eq 1 ]]; then
   echo "$NOW" >"$LATCH"
   bash "$ALERT" \
-    "⚠️ Algo cron FAILED" \
+    "Algo cron FAILED" \
     "Time (UTC): ${START}
 HTTP: ${HTTP}
 URL: ${URL}
 Body: ${BODY_PREVIEW}
 
 Check Contabo: crontab -l, tail /var/log/algo-strategy-cron.log
-Check Vercel CRON_SECRET + redeploy if 401." || true
+Check Vercel CRON_SECRET + redeploy if 401." \
+    "ops_alert" || true
 fi
 
 exit 1

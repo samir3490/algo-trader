@@ -259,7 +259,9 @@ export type HealthAlertKind =
   | "cron_failed"
   | "cron_stale"
   | "scan_zero_trades"
-  | "price_corrections";
+  | "price_corrections"
+  | "ops_alert"
+  | "ops_recovered";
 
 export async function sendHealthAlertEmail(params: {
   kind: HealthAlertKind;
@@ -274,13 +276,15 @@ export async function sendHealthAlertEmail(params: {
 
   const now = new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
   const emoji =
-    params.kind === "cron_failed"
+    params.kind === "cron_failed" || params.kind === "ops_alert"
       ? "🚨"
-      : params.kind === "cron_stale"
-        ? "⏰"
-        : params.kind === "price_corrections"
-          ? "📉"
-          : "⚠️";
+      : params.kind === "ops_recovered"
+        ? "✅"
+        : params.kind === "cron_stale"
+          ? "⏰"
+          : params.kind === "price_corrections"
+            ? "📉"
+            : "⚠️";
 
   const detailRows = Object.entries(params.details ?? {}).map(([k, v]) => ({
     label: k,

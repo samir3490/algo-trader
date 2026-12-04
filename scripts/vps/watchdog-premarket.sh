@@ -33,10 +33,11 @@ if [[ "$HTTP" == "200" ]]; then
 fi
 
 bash "$ALERT" \
-  "⚠️ Algo pre-market check FAILED" \
+  "Algo pre-market check FAILED" \
   "Time (UTC): ${START}
 HTTP: ${HTTP}
 URL: ${URL}
 Body: ${BODY_PREVIEW}
 
-Fix before NSE open: check Contabo cron, /root/algo-cron.env CRON_SECRET, and Vercel."
+Fix before NSE open: check Contabo cron, /root/algo-cron.env CRON_SECRET, and Vercel." \
+  "ops_alert"

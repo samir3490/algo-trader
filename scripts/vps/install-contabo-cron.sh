@@ -34,12 +34,10 @@ if [[ ! -f "$ENV_FILE" ]]; then
     cat >"$ENV_FILE" <<'EOF'
 CRON_SECRET=paste-exact-secret-here
 APP_URL=https://algo-trader-umber.vercel.app
-TELEGRAM_BOT_TOKEN=
-TELEGRAM_CHAT_ID=
 EOF
   fi
   chmod 600 "$ENV_FILE"
-  echo "Created $ENV_FILE — edit CRON_SECRET (+ Telegram) then re-run this script."
+  echo "Created $ENV_FILE — edit CRON_SECRET then re-run this script."
 fi
 
 chmod 600 "$ENV_FILE"
@@ -61,7 +59,7 @@ rm -f "$TMP"
 echo "Installed crontab:"
 crontab -l | grep -E 'run-strategy-cron|watchdog-premarket' || true
 echo ""
-echo "Alerts: set TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID in $ENV_FILE"
+echo "Alerts: emails use Vercel EMAIL_USER / EMAIL_APP_PASSWORD / EMAIL_RECIPIENT"
 echo "Test scan:     /root/algo-cron/run-strategy-cron.sh && tail -n 3 $LOG_FILE"
 echo "Test watchdog: /root/algo-cron/watchdog-premarket.sh"
-echo "Test alert:    /root/algo-cron/send-alert.sh 'Algo alert test' 'If you see this, Telegram/email works.'"
+echo "Test alert:    /root/algo-cron/send-alert.sh 'Algo alert test' 'If you see this, email works.'"

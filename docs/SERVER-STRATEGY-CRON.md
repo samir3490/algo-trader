@@ -78,23 +78,21 @@ Crontab (UTC):
 - `*/15 4-10 * * 1-5` — strategy scan ≈ NSE Mon–Fri session
 - `40 3 * * 1-5` — pre-market watchdog ≈ 09:10 IST
 
-### Failure alerts (Telegram recommended)
+### Failure alerts (email)
 
-On non-200 cron responses (with 1h cooldown) and on pre-market watchdog failure, the VPS can notify you.
+On non-200 cron responses (with 1h cooldown) and on pre-market watchdog failure (~09:10 IST), the VPS emails you via **`POST /api/cron/ops-alert`** using the same Gmail settings already on Vercel:
 
-1. Telegram → [@BotFather](https://t.me/BotFather) → `/newbot` → copy the bot token
-2. Open a chat with your bot and send any message
-3. Visit `https://api.telegram.org/bot<TOKEN>/getUpdates` and copy `chat.id`
-4. On the VPS, edit `/root/algo-cron.env`:
+- `EMAIL_USER`
+- `EMAIL_APP_PASSWORD`
+- `EMAIL_RECIPIENT`
+
+No Telegram. No extra secrets on the VPS beyond `CRON_SECRET`.
+
+Test after deploy:
 
 ```bash
-TELEGRAM_BOT_TOKEN=123456:ABC...
-TELEGRAM_CHAT_ID=987654321
+/root/algo-cron/send-alert.sh 'Algo alert test' 'If you got this, Contabo email alerts work.'
 ```
-
-5. Test: `/root/algo-cron/send-alert.sh 'Algo alert test' 'Telegram works.'`
-
-Optional: set `EMAIL_USER` / `EMAIL_APP_PASSWORD` / `EMAIL_RECIPIENT` (same as Vercel) for Gmail alerts instead of or in addition to Telegram.
 
 Once Contabo cron works, you can ignore delayed GitHub Action schedule runs (they often hit after market close).
 
