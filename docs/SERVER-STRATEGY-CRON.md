@@ -24,10 +24,9 @@ Official docs: [Vercel Cron pricing](https://vercel.com/docs/cron-jobs/usage-and
 
 ## Every 15 minutes on Hobby (recommended)
 
-Use **GitHub Actions** (free) — already in this repo:
+Use the **Contabo VPS** cron (`scripts/vps/`) — see section below.
 
-**File:** `.github/workflows/strategy-cron.yml`  
-**Schedule:** `*/15` UTC hours 4–10, Monday–Friday (~9:30–15:45 IST)
+GitHub Actions **strategy-cron** is **manual-only** now (no schedule) so it does not double-hit Vercel and burn Hobby Active CPU.
 
 **Vercel Hobby backup:** once per weekday at 12:00 IST (`30 6 * * 1-5` in `vercel.json`)
 
@@ -37,20 +36,16 @@ Use **GitHub Actions** (free) — already in this repo:
    - Name: `CRON_SECRET` — paste the generated value (no quotes)
    - Enable **Production** (and Preview if you use preview URLs)
    - **Save**, then **Deployments** → latest → **⋯** → **Redeploy** (required — env vars are not applied to old builds)
-2. **GitHub** → repo → **Settings** → **Secrets and variables** → **Actions**
-   - **New repository secret:** `CRON_SECRET` = **exact same** value as Vercel (no trailing newline)
-3. Optional **Variable:** `APP_URL` = `https://algo-trader-umber.vercel.app`
-4. **Actions** → **Strategy scan (15 min)** → **Run workflow**
+2. Install Contabo cron (see below) with the **same** `CRON_SECRET`
 
 **401 Unauthorized?** Usually one of:
 - Vercel `CRON_SECRET` not checked for **Production**
 - Forgot to **Redeploy** after adding the variable on Vercel
-- GitHub and Vercel values differ (re-copy from one source into both)
+- Contabo `/root/algo-cron.env` secret differs from Vercel
 
 **503 not configured?** `CRON_SECRET` is missing on the live Vercel deployment — add it and redeploy.
 
-Manual test: **Actions** → **Strategy scan (15 min)** → **Run workflow**
-
+Emergency manual run: **Actions** → **Strategy scan (manual)** → **Run workflow** (needs GitHub `CRON_SECRET` secret)
 ## Every 15 minutes on Vercel Pro
 
 Copy `vercel.pro.json` over `vercel.json` (or merge the `crons` block), then redeploy:
@@ -59,8 +54,7 @@ Copy `vercel.pro.json` over `vercel.json` (or merge the `crons` block), then red
 "schedule": "*/15 4-10 * * 1-5"
 ```
 
-If you use both GitHub Actions and Vercel Pro cron with the same schedule, scans run **twice** — disable one of them.
-
+If you enable both Contabo and Vercel Pro cron with the same schedule, scans run **twice** — disable one of them.
 ## Contabo / VPS cron (recommended for continuous market-hours scans)
 
 Keep the app on **Vercel**. Use the VPS only as a reliable 15‑minute pinger (GitHub schedule is often late).
@@ -94,8 +88,7 @@ Test after deploy:
 /root/algo-cron/send-alert.sh 'Algo alert test' 'If you got this, Contabo email alerts work.'
 ```
 
-Once Contabo cron works, you can ignore delayed GitHub Action schedule runs (they often hit after market close).
-
+Contabo is the only automatic 15‑minute trigger; GitHub Actions strategy scan is manual-only.
 ## Alternative: cron-job.org
 
 Create a job:

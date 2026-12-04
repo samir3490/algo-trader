@@ -1,19 +1,10 @@
-# Runs strategy scans every 15 minutes during NSE hours (weekdays).
-# Works on Vercel Hobby — unlike Vercel Cron, which is limited to once per day on Hobby.
-#
-# Required setup (one time):
-#   GitHub → repo → Settings → Secrets and variables → Actions
-#   Secret name: CRON_SECRET  (same value as CRON_SECRET on Vercel)
-#   Optional variable: APP_URL = https://algo-trader-umber.vercel.app
-#
-# See docs/SERVER-STRATEGY-CRON.md
+# Manual-only strategy scan trigger.
+# Automatic 15-min scans: Contabo VPS only (saves Vercel Hobby Active CPU).
+# See docs/SERVER-STRATEGY-CRON.md and scripts/vps/
 
-name: Strategy scan (15 min)
+name: Strategy scan (manual)
 
 on:
-  schedule:
-    # UTC: ~09:00–15:45 IST (market 09:15–15:30); adjust if needed
-    - cron: "*/15 4-10 * * 1-5"
   workflow_dispatch:
     inputs:
       mode:
