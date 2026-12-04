@@ -134,7 +134,7 @@ Can run in parallel once you have enough paper trade history.
 
 ## Schedule
 
-- **Automated scans:** every 15 minutes, Monday–Friday, 9:15 AM–3:30 PM IST
+- **Automated scans:** every 30 minutes, Monday–Friday, 9:15 AM–3:30 PM IST (Contabo VPS)
 - **Trigger:** GitHub Actions → `GET /api/cron/strategies` with `Authorization: Bearer <CRON_SECRET>`
 - **Manual scan:** Strategies page → **Run scan now**
 

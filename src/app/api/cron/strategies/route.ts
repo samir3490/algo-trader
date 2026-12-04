@@ -92,7 +92,7 @@ export async function GET(request: NextRequest) {
       reason: "lastScan diagnostics only",
       ranAt,
       invokedBy: "cron",
-      schedule: "Every 15 min, Mon–Fri 9:15–15:30 IST",
+      schedule: "Every 30 min, Mon–Fri 9:15–15:30 IST",
       lastScans,
     });
   }
@@ -106,7 +106,7 @@ export async function GET(request: NextRequest) {
       reason: "Market closed (IST)",
       ranAt,
       invokedBy: "cron",
-      schedule: "Every 15 min, Mon–Fri 9:15–15:30 IST",
+      schedule: "Every 30 min, Mon–Fri 9:15–15:30 IST",
       lastScans,
     });
   }

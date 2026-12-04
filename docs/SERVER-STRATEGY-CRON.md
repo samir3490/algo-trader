@@ -22,13 +22,11 @@ Hobby and Pro are **not** the same for Vercel’s native cron. A `*/15` schedule
 
 Official docs: [Vercel Cron pricing](https://vercel.com/docs/cron-jobs/usage-and-pricing)
 
-## Every 15 minutes on Hobby (recommended)
+## Every 30 minutes on Hobby (recommended)
 
 Use the **Contabo VPS** cron (`scripts/vps/`) — see section below.
 
-GitHub Actions **strategy-cron** is **manual-only** now (no schedule) so it does not double-hit Vercel and burn Hobby Active CPU.
-
-**Vercel Hobby backup:** once per weekday at 12:00 IST (`30 6 * * 1-5` in `vercel.json`)
+GitHub Actions **strategy-cron** is **manual-only** (no schedule). There is **no** Vercel Cron for `/api/cron/strategies` (removed to save Hobby Active CPU). Other light Vercel crons (square-off, daily PnL, etc.) remain.
 
 ### One-time setup
 
@@ -51,13 +49,13 @@ Emergency manual run: **Actions** → **Strategy scan (manual)** → **Run workf
 Copy `vercel.pro.json` over `vercel.json` (or merge the `crons` block), then redeploy:
 
 ```json
-"schedule": "*/15 4-10 * * 1-5"
+"schedule": "*/30 4-10 * * 1-5"
 ```
 
 If you enable both Contabo and Vercel Pro cron with the same schedule, scans run **twice** — disable one of them.
 ## Contabo / VPS cron (recommended for continuous market-hours scans)
 
-Keep the app on **Vercel**. Use the VPS only as a reliable 15‑minute pinger (GitHub schedule is often late).
+Keep the app on **Vercel**. Use the VPS as a reliable **30‑minute** pinger during NSE hours.
 
 **Scripts in repo:** `scripts/vps/`
 
@@ -69,7 +67,7 @@ Keep the app on **Vercel**. Use the VPS only as a reliable 15‑minute pinger (G
 
 Crontab (UTC):
 
-- `*/15 4-10 * * 1-5` — strategy scan ≈ NSE Mon–Fri session
+- `*/30 4-10 * * 1-5` — strategy scan ≈ NSE Mon–Fri session
 - `40 3 * * 1-5` — pre-market watchdog ≈ 09:10 IST
 
 ### Failure alerts (email)
@@ -88,14 +86,14 @@ Test after deploy:
 /root/algo-cron/send-alert.sh 'Algo alert test' 'If you got this, Contabo email alerts work.'
 ```
 
-Contabo is the only automatic 15‑minute trigger; GitHub Actions strategy scan is manual-only.
+Contabo is the only automatic strategy trigger (every **30 minutes**); GitHub Actions strategy scan is manual-only.
 ## Alternative: cron-job.org
 
 Create a job:
 
 - URL: `https://YOUR_APP.vercel.app/api/cron/strategies`
 - Header: `Authorization: Bearer YOUR_CRON_SECRET`
-- Every **15 minutes**, weekdays, IST morning–afternoon
+- Every **30 minutes**, weekdays, IST morning–afternoon
 
 ## Required Vercel environment variables
 

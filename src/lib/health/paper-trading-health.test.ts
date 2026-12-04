@@ -8,9 +8,11 @@ import {
 
 describe("paper-trading-health", () => {
   it("flags stale cron during market hours", () => {
-    const thirtyMinAgo = new Date(Date.now() - 30 * 60_000).toISOString();
-    assert.equal(isCronStale(thirtyMinAgo, true), true);
-    assert.equal(isCronStale(thirtyMinAgo, false), false);
+    const fiftyMinAgo = new Date(Date.now() - 50 * 60_000).toISOString();
+    const twentyMinAgo = new Date(Date.now() - 20 * 60_000).toISOString();
+    assert.equal(isCronStale(fiftyMinAgo, true), true);
+    assert.equal(isCronStale(twentyMinAgo, true), false);
+    assert.equal(isCronStale(fiftyMinAgo, false), false);
   });
 
   it("assesses critical when portfolio has drift errors", () => {

@@ -7,9 +7,8 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   return NextResponse.json({
     autoTrading: true,
-    schedule: "Every 15 minutes, Monday–Friday, 9:15 AM–3:30 PM IST",
-    scheduler: "GitHub Actions → /api/cron/strategies",
-    backupScheduler: "Vercel Cron once per weekday (mid-session backup)",
+    schedule: "Every 30 minutes, Monday–Friday, 9:15 AM–3:30 PM IST",
+    scheduler: "Contabo VPS → /api/cron/strategies",
     marketOpen: isMarketOpen(),
     requirements: [
       "Strategies must be Running on the Strategies page",

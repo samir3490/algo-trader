@@ -44,8 +44,8 @@ chmod 600 "$ENV_FILE"
 touch "$LOG_FILE"
 chmod 644 "$LOG_FILE"
 
-# Market hours: every 15 min Mon–Fri 04–10 UTC ≈ NSE session
-CRON_SCAN="*/15 4-10 * * 1-5 /root/algo-cron/run-strategy-cron.sh"
+# Market hours: every 30 min Mon–Fri 04–10 UTC ≈ NSE session (saves Vercel Active CPU)
+CRON_SCAN="*/30 4-10 * * 1-5 /root/algo-cron/run-strategy-cron.sh"
 # Pre-market smoke ~09:10 IST = 03:40 UTC Mon–Fri
 CRON_WATCH="40 3 * * 1-5 /root/algo-cron/watchdog-premarket.sh"
 

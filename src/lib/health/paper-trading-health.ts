@@ -54,8 +54,8 @@ export interface PaperTradingHealth {
 }
 
 const IST = "Asia/Kolkata";
-/** One missed 15-min slot + buffer during market hours. */
-const CRON_STALE_MINUTES = 25;
+/** One missed 30-min slot + buffer during market hours. */
+const CRON_STALE_MINUTES = 45;
 
 function istNow(): Date {
   return new Date(new Date().toLocaleString("en-US", { timeZone: IST }));
@@ -157,7 +157,7 @@ export function assessPaperTradingHealth(input: {
       id: "cron_stale",
       level: "critical",
       message: meta.lastCronAt
-        ? `Automated cron last ran ${minsSinceCron} min ago — expected every 15 min during market hours`
+        ? `Automated cron last ran ${minsSinceCron} min ago — expected every 30 min during market hours`
         : "No automated cron run recorded yet today",
     });
   }
