@@ -61,6 +61,22 @@ Copy `vercel.pro.json` over `vercel.json` (or merge the `crons` block), then red
 
 If you use both GitHub Actions and Vercel Pro cron with the same schedule, scans run **twice** — disable one of them.
 
+## Contabo / VPS cron (recommended for continuous market-hours scans)
+
+Keep the app on **Vercel**. Use the VPS only as a reliable 15‑minute pinger (GitHub schedule is often late).
+
+**Scripts in repo:** `scripts/vps/`
+
+1. SSH: `ssh root@YOUR_VPS_IP`
+2. Copy the three files from `scripts/vps/` to `/root/algo-cron/` on the VPS
+3. Put the same `CRON_SECRET` as Vercel into `/root/algo-cron.env`
+4. Run: `bash /root/algo-cron/install-contabo-cron.sh`
+5. Verify: `tail -f /var/log/algo-strategy-cron.log`
+
+Crontab (UTC): `*/15 4-10 * * 1-5` ≈ NSE Mon–Fri session.
+
+Once this works, you can ignore delayed GitHub Action schedule runs (they often hit after market close).
+
 ## Alternative: cron-job.org
 
 Create a job:
