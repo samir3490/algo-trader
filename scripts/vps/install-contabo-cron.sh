@@ -9,7 +9,9 @@ LOG_FILE="/var/log/algo-strategy-cron.log"
 RUNNER="/root/algo-cron/run-strategy-cron.sh"
 
 mkdir -p /root/algo-cron
-cp -f "$DIR/run-strategy-cron.sh" "$RUNNER"
+if [[ "$DIR/run-strategy-cron.sh" != "$RUNNER" ]]; then
+  cp -f "$DIR/run-strategy-cron.sh" "$RUNNER"
+fi
 chmod 700 "$RUNNER"
 
 if [[ ! -f "$ENV_FILE" ]]; then
