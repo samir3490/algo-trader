@@ -26,7 +26,7 @@ Official docs: [Vercel Cron pricing](https://vercel.com/docs/cron-jobs/usage-and
 
 Use the **Contabo VPS** cron (`scripts/vps/`) — see section below.
 
-GitHub Actions **strategy-cron** is **manual-only** (no schedule). There is **no** Vercel Cron for `/api/cron/strategies` (removed to save Hobby Active CPU). Other light Vercel crons (square-off, daily PnL, etc.) remain.
+GitHub Actions **strategy-cron** is **manual-only** (no schedule). There is **no** Vercel Cron for `/api/cron/strategies`. Pre-market and post-market jobs (Contabo watchdog, MIS square-off, daily P&L) are **disabled**. Optional weekly shortlist / monthly live email crons may still run on Vercel/GitHub.
 
 ### One-time setup
 
@@ -67,12 +67,12 @@ Keep the app on **Vercel**. Use the VPS as a reliable **30‑minute** pinger dur
 
 Crontab (UTC):
 
-- `*/30 4-10 * * 1-5` — strategy scan ≈ NSE Mon–Fri session
-- `40 3 * * 1-5` — pre-market watchdog ≈ 09:10 IST
+- `*/30 4-10 * * 1-5` — strategy scan ≈ NSE Mon–Fri session only
+- Pre-market Contabo watchdog is **off**
 
 ### Failure alerts (email)
 
-On non-200 cron responses (with 1h cooldown) and on pre-market watchdog failure (~09:10 IST), the VPS emails you via **`POST /api/cron/ops-alert`** using the same Gmail settings already on Vercel:
+On non-200 cron responses (with 1h cooldown), the VPS emails you via **`POST /api/cron/ops-alert`** using the same Gmail settings already on Vercel:
 
 - `EMAIL_USER`
 - `EMAIL_APP_PASSWORD`

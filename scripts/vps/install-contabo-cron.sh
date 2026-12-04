@@ -7,7 +7,6 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 ENV_FILE="/root/algo-cron.env"
 LOG_FILE="/var/log/algo-strategy-cron.log"
 RUNNER="/root/algo-cron/run-strategy-cron.sh"
-WATCHDOG="/root/algo-cron/watchdog-premarket.sh"
 ALERT="/root/algo-cron/send-alert.sh"
 
 mkdir -p /root/algo-cron
@@ -24,7 +23,6 @@ install_script() {
 }
 
 install_script "$DIR/run-strategy-cron.sh" "$RUNNER"
-install_script "$DIR/watchdog-premarket.sh" "$WATCHDOG"
 install_script "$DIR/send-alert.sh" "$ALERT"
 
 if [[ ! -f "$ENV_FILE" ]]; then
@@ -44,22 +42,20 @@ chmod 600 "$ENV_FILE"
 touch "$LOG_FILE"
 chmod 644 "$LOG_FILE"
 
-# Market hours: every 30 min Mon–Fri 04–10 UTC ≈ NSE session (saves Vercel Active CPU)
+# Market hours only: every 30 min Mon–Fri 04–10 UTC ≈ NSE session
 CRON_SCAN="*/30 4-10 * * 1-5 /root/algo-cron/run-strategy-cron.sh"
-# Pre-market smoke ~09:10 IST = 03:40 UTC Mon–Fri
-CRON_WATCH="40 3 * * 1-5 /root/algo-cron/watchdog-premarket.sh"
 
 TMP="$(mktemp)"
+# Drop strategy + legacy pre-market watchdog lines, then install market-hours only
 crontab -l 2>/dev/null | grep -v 'run-strategy-cron.sh' | grep -v 'watchdog-premarket.sh' >"$TMP" || true
 echo "$CRON_SCAN" >>"$TMP"
-echo "$CRON_WATCH" >>"$TMP"
 crontab "$TMP"
 rm -f "$TMP"
 
 echo "Installed crontab:"
 crontab -l | grep -E 'run-strategy-cron|watchdog-premarket' || true
 echo ""
+echo "Pre/post-market Contabo jobs are disabled (market-hours strategy scan only)."
 echo "Alerts: emails use Vercel EMAIL_USER / EMAIL_APP_PASSWORD / EMAIL_RECIPIENT"
-echo "Test scan:     /root/algo-cron/run-strategy-cron.sh && tail -n 3 $LOG_FILE"
-echo "Test watchdog: /root/algo-cron/watchdog-premarket.sh"
-echo "Test alert:    /root/algo-cron/send-alert.sh 'Algo alert test' 'If you see this, email works.'"
+echo "Test scan:  /root/algo-cron/run-strategy-cron.sh && tail -n 3 $LOG_FILE"
+echo "Test alert: /root/algo-cron/send-alert.sh 'Algo alert test' 'If you see this, email works.'"
