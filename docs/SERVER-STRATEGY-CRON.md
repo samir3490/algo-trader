@@ -68,14 +68,35 @@ Keep the app on **Vercel**. Use the VPS only as a reliable 15‑minute pinger (G
 **Scripts in repo:** `scripts/vps/`
 
 1. SSH: `ssh root@YOUR_VPS_IP`
-2. Copy the three files from `scripts/vps/` to `/root/algo-cron/` on the VPS
+2. Copy files from `scripts/vps/` to `/root/algo-cron/` on the VPS
 3. Put the same `CRON_SECRET` as Vercel into `/root/algo-cron.env`
 4. Run: `bash /root/algo-cron/install-contabo-cron.sh`
 5. Verify: `tail -f /var/log/algo-strategy-cron.log`
 
-Crontab (UTC): `*/15 4-10 * * 1-5` ≈ NSE Mon–Fri session.
+Crontab (UTC):
 
-Once this works, you can ignore delayed GitHub Action schedule runs (they often hit after market close).
+- `*/15 4-10 * * 1-5` — strategy scan ≈ NSE Mon–Fri session
+- `40 3 * * 1-5` — pre-market watchdog ≈ 09:10 IST
+
+### Failure alerts (Telegram recommended)
+
+On non-200 cron responses (with 1h cooldown) and on pre-market watchdog failure, the VPS can notify you.
+
+1. Telegram → [@BotFather](https://t.me/BotFather) → `/newbot` → copy the bot token
+2. Open a chat with your bot and send any message
+3. Visit `https://api.telegram.org/bot<TOKEN>/getUpdates` and copy `chat.id`
+4. On the VPS, edit `/root/algo-cron.env`:
+
+```bash
+TELEGRAM_BOT_TOKEN=123456:ABC...
+TELEGRAM_CHAT_ID=987654321
+```
+
+5. Test: `/root/algo-cron/send-alert.sh 'Algo alert test' 'Telegram works.'`
+
+Optional: set `EMAIL_USER` / `EMAIL_APP_PASSWORD` / `EMAIL_RECIPIENT` (same as Vercel) for Gmail alerts instead of or in addition to Telegram.
+
+Once Contabo cron works, you can ignore delayed GitHub Action schedule runs (they often hit after market close).
 
 ## Alternative: cron-job.org
 

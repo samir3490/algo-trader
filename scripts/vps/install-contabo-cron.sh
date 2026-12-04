@@ -7,12 +7,25 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 ENV_FILE="/root/algo-cron.env"
 LOG_FILE="/var/log/algo-strategy-cron.log"
 RUNNER="/root/algo-cron/run-strategy-cron.sh"
+WATCHDOG="/root/algo-cron/watchdog-premarket.sh"
+ALERT="/root/algo-cron/send-alert.sh"
 
 mkdir -p /root/algo-cron
-if [[ "$DIR/run-strategy-cron.sh" != "$RUNNER" ]]; then
-  cp -f "$DIR/run-strategy-cron.sh" "$RUNNER"
-fi
-chmod 700 "$RUNNER"
+
+install_script() {
+  local src="$1"
+  local dest="$2"
+  if [[ -f "$src" && "$src" != "$dest" ]]; then
+    cp -f "$src" "$dest"
+  fi
+  if [[ -f "$dest" ]]; then
+    chmod 700 "$dest"
+  fi
+}
+
+install_script "$DIR/run-strategy-cron.sh" "$RUNNER"
+install_script "$DIR/watchdog-premarket.sh" "$WATCHDOG"
+install_script "$DIR/send-alert.sh" "$ALERT"
 
 if [[ ! -f "$ENV_FILE" ]]; then
   if [[ -f "$DIR/algo-cron.env.example" ]]; then
@@ -21,31 +34,34 @@ if [[ ! -f "$ENV_FILE" ]]; then
     cat >"$ENV_FILE" <<'EOF'
 CRON_SECRET=paste-exact-secret-here
 APP_URL=https://algo-trader-umber.vercel.app
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
 EOF
   fi
   chmod 600 "$ENV_FILE"
-  echo "Created $ENV_FILE — edit CRON_SECRET then re-run this script or install crontab manually."
+  echo "Created $ENV_FILE — edit CRON_SECRET (+ Telegram) then re-run this script."
 fi
 
 chmod 600 "$ENV_FILE"
 touch "$LOG_FILE"
 chmod 644 "$LOG_FILE"
 
-# Market hours approx: 09:15–15:30 IST = 03:45–10:00 UTC
-# Contabo EU cron uses system UTC. Every 15 min Mon–Fri 04–10 UTC covers the session.
-CRON_LINE="*/15 4-10 * * 1-5 /root/algo-cron/run-strategy-cron.sh"
+# Market hours: every 15 min Mon–Fri 04–10 UTC ≈ NSE session
+CRON_SCAN="*/15 4-10 * * 1-5 /root/algo-cron/run-strategy-cron.sh"
+# Pre-market smoke ~09:10 IST = 03:40 UTC Mon–Fri
+CRON_WATCH="40 3 * * 1-5 /root/algo-cron/watchdog-premarket.sh"
 
-# Remove old algo cron lines, then add ours
 TMP="$(mktemp)"
-crontab -l 2>/dev/null | grep -v 'run-strategy-cron.sh' >"$TMP" || true
-echo "$CRON_LINE" >>"$TMP"
+crontab -l 2>/dev/null | grep -v 'run-strategy-cron.sh' | grep -v 'watchdog-premarket.sh' >"$TMP" || true
+echo "$CRON_SCAN" >>"$TMP"
+echo "$CRON_WATCH" >>"$TMP"
 crontab "$TMP"
 rm -f "$TMP"
 
 echo "Installed crontab:"
-crontab -l | grep run-strategy-cron || true
+crontab -l | grep -E 'run-strategy-cron|watchdog-premarket' || true
 echo ""
-echo "Test now (may return market closed outside NSE hours):"
-echo "  /root/algo-cron/run-strategy-cron.sh && tail -n 3 $LOG_FILE"
-echo ""
-echo "Edit secret if needed:  nano $ENV_FILE"
+echo "Alerts: set TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID in $ENV_FILE"
+echo "Test scan:     /root/algo-cron/run-strategy-cron.sh && tail -n 3 $LOG_FILE"
+echo "Test watchdog: /root/algo-cron/watchdog-premarket.sh"
+echo "Test alert:    /root/algo-cron/send-alert.sh 'Algo alert test' 'If you see this, Telegram/email works.'"
