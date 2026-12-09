@@ -5,8 +5,8 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
   FlaskConical,
+  Radio,
   BrainCircuit,
-  BarChart3,
   ClipboardList,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -14,8 +14,8 @@ import { cn } from "@/lib/utils";
 const items = [
   { href: "/dashboard", label: "Home", icon: LayoutDashboard },
   { href: "/paper-trading", label: "Paper", icon: FlaskConical },
+  { href: "/live-trading", label: "Live", icon: Radio },
   { href: "/strategies", label: "Strategies", icon: BrainCircuit },
-  { href: "/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/orders", label: "Orders", icon: ClipboardList },
 ];
 

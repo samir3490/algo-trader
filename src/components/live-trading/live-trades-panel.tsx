@@ -630,7 +630,49 @@ export default function LiveTradesPanel({
           <h3 className="text-sm font-semibold text-text-primary mb-2">
             Open / pending orders
           </h3>
-          <div className="overflow-x-auto">
+          <div className="md:hidden space-y-2">
+            {open.map((order) => (
+              <div
+                key={`mobile-open-${order.orderId}`}
+                className="rounded-lg border border-border bg-bg-secondary/40 p-3 space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-text-primary truncate">
+                      {order.symbol}
+                    </p>
+                    <p className="text-xs text-text-tertiary truncate">
+                      {order.status}
+                    </p>
+                  </div>
+                  <span
+                    className={cn(
+                      "text-xs font-semibold shrink-0",
+                      order.side === "BUY" ? "text-profit" : "text-loss"
+                    )}
+                  >
+                    {order.side} · {order.qty}
+                  </span>
+                </div>
+                {onCancelOrder && (
+                  <button
+                    type="button"
+                    onClick={() => onCancelOrder(order)}
+                    disabled={cancellingOrderId === order.orderId}
+                    className="w-full inline-flex items-center justify-center gap-1 text-xs font-semibold text-red-400 bg-red-900/20 py-2 rounded-lg disabled:opacity-50"
+                  >
+                    {cancellingOrderId === order.orderId ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <XCircle className="h-3 w-3" />
+                    )}
+                    Cancel
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-text-secondary text-xs border-b border-border">

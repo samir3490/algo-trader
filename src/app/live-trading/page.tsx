@@ -1273,7 +1273,7 @@ function LiveTradingContent() {
                 <button
                   onClick={() => setShowAccountDropdown(!showAccountDropdown)}
                   className={cn(
-                    "flex items-center gap-2 px-3 py-1.5 rounded-md border text-sm font-medium transition-colors",
+                    "flex max-w-[min(100vw-8rem,18rem)] items-center gap-2 px-3 py-1.5 rounded-md border text-sm font-medium transition-colors",
                     connected
                       ? "border-border bg-bg-elevated text-text-primary hover:bg-bg-tertiary"
                       : "border-emerald-400 bg-emerald-50 text-emerald-950 hover:bg-emerald-100"
@@ -1281,20 +1281,20 @@ function LiveTradingContent() {
                 >
                   <span
                     className={cn(
-                      "h-2 w-2 rounded-full",
+                      "h-2 w-2 rounded-full shrink-0",
                       connected ? "bg-emerald-600" : "bg-emerald-500"
                     )}
                   />
-                  <span className="text-text-primary">
+                  <span className="text-text-primary truncate min-w-0">
                     {selectedAccount?.label ||
                       selectedAccount?.userName ||
                       selectedAccountId ||
                       "Select Account"}
                   </span>
-                  <span className="text-xs text-text-tertiary">
+                  <span className="hidden sm:inline text-xs text-text-tertiary shrink-0">
                     ({selectedAccountId})
                   </span>
-                  <ChevronDown className="h-3.5 w-3.5 text-text-tertiary" />
+                  <ChevronDown className="h-3.5 w-3.5 text-text-tertiary shrink-0" />
                 </button>
 
                 {showAccountDropdown && (
@@ -1399,10 +1399,10 @@ function LiveTradingContent() {
       </div>
 
       {/* Market Status Bar */}
-      <div className="bg-bg-secondary border-b border-border px-3 sm:px-6 py-2.5 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2">
-            <span className="relative flex h-2.5 w-2.5">
+      <div className="bg-bg-secondary border-b border-border px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
               <span
                 className={cn(
                   "absolute inline-flex h-full w-full rounded-full opacity-75",
@@ -1423,7 +1423,7 @@ function LiveTradingContent() {
           <span className="text-text-tertiary text-xs hidden sm:inline">|</span>
           <span className="text-text-secondary text-xs hidden sm:inline">Trading Hours: 9:15 AM - 3:30 PM IST</span>
         </div>
-        <div className="flex items-center gap-2 text-text-secondary text-sm">
+        <div className="flex items-center gap-2 text-text-secondary text-sm shrink-0">
           <Clock className="h-4 w-4" />
           <span>{currentTime} IST</span>
         </div>
@@ -1434,7 +1434,7 @@ function LiveTradingContent() {
         <div className="bg-red-900/40 border-b border-red-700/50 px-3 sm:px-6 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-3">
             <ShieldAlert className="h-5 w-5 text-red-400 shrink-0" />
-            <span className="text-red-200 text-sm font-medium">{errorMessage}</span>
+            <span className="text-red-200 text-sm font-medium break-words">{errorMessage}</span>
           </div>
           <button onClick={() => setErrorMessage("")} className="text-red-400 hover:text-red-300 text-sm">
             Dismiss
@@ -1875,7 +1875,113 @@ function LiveTradingContent() {
                             Square Off All
                           </button>
                         </div>
-                        <div className="overflow-x-auto -mx-5">
+                        <div className="md:hidden space-y-3">
+                          {sortedPositions.map((pos) => {
+                            const mark = pos.ltp > 0 ? pos.ltp : pos.avgPrice;
+                            const investedVal = Math.abs(pos.qty) * pos.avgPrice;
+                            const currentVal = Math.abs(pos.qty) * mark;
+                            const pnlPct =
+                              investedVal > 0 ? (pos.pnl / investedVal) * 100 : 0;
+                            const isProfit = pos.pnl >= 0;
+                            const symKey = `${pos.symbol.toUpperCase()}:${(
+                              pos.exchange || "NSE"
+                            ).toUpperCase()}`;
+                            const stratInfo = buyStrategiesBySymbol.get(symKey);
+                            return (
+                              <div
+                                key={`mobile-pos-${pos.symbol}-${pos.exchange}-${pos.product}`}
+                                className="rounded-lg border border-border bg-bg-secondary/40 p-4 space-y-3"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="font-semibold text-text-primary truncate">
+                                      {pos.symbol}
+                                    </p>
+                                    <p className="text-xs text-text-tertiary">
+                                      {pos.exchange} · {pos.product}
+                                    </p>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <p
+                                      className={cn(
+                                        "text-sm font-semibold tabular-nums",
+                                        isProfit ? "text-profit" : "text-loss"
+                                      )}
+                                    >
+                                      {isProfit ? "+" : ""}
+                                      {formatCurrency(pos.pnl)}
+                                    </p>
+                                    <p
+                                      className={cn(
+                                        "text-xs tabular-nums",
+                                        isProfit ? "text-profit" : "text-loss"
+                                      )}
+                                    >
+                                      {formatPercent(pnlPct)}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="grid grid-cols-2 gap-3 text-xs">
+                                  <div>
+                                    <p className="text-text-tertiary">Qty</p>
+                                    <p
+                                      className={cn(
+                                        "font-medium tabular-nums",
+                                        pos.qty > 0 ? "text-profit" : "text-loss"
+                                      )}
+                                    >
+                                      {formatNumber(pos.qty)}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <p className="text-text-tertiary">Avg / LTP</p>
+                                    <p className="font-medium text-text-primary tabular-nums">
+                                      {formatCurrency(pos.avgPrice)} / {formatCurrency(mark)}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <p className="text-text-tertiary">Invested</p>
+                                    <p className="font-medium text-text-primary tabular-nums">
+                                      {formatCurrency(investedVal)}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <p className="text-text-tertiary">Value</p>
+                                    <p className="font-medium text-text-primary tabular-nums">
+                                      {formatCurrency(currentVal)}
+                                    </p>
+                                  </div>
+                                  <div className="col-span-2">
+                                    <p className="text-text-tertiary">Day %</p>
+                                    <p
+                                      className={cn(
+                                        "font-medium tabular-nums",
+                                        pos.dayChange >= 0 ? "text-profit" : "text-loss"
+                                      )}
+                                    >
+                                      {formatPercent(pos.dayChange)}
+                                    </p>
+                                  </div>
+                                </div>
+                                {stratInfo && stratInfo.names.length > 0 && (
+                                  <StrategyBadges
+                                    names={stratInfo.names}
+                                    unknownCount={stratInfo.unknown}
+                                    size="sm"
+                                  />
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleExitPosition(pos)}
+                                  className="w-full rounded-lg border border-orange-500/25 bg-orange-900/20 py-2 text-xs font-semibold text-orange-400"
+                                >
+                                  Exit
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div className="hidden md:block overflow-x-auto -mx-5">
                           <table className="w-full text-sm min-w-[760px]">
                             <thead>
                               <tr className="border-b border-border">
@@ -2179,219 +2285,340 @@ function LiveTradingContent() {
                         </p>
                       </div>
                     ) : (
-                      <div className="overflow-x-auto -mx-5">
-                        <table className="w-full text-sm min-w-[760px]">
-                          <thead>
-                            <tr className="border-b border-border">
-                              <SortableTh
-                                sortKey="symbol"
-                                activeKey={holdingsSort.sortKey}
-                                direction={holdingsSort.sortDir}
-                                onSort={holdingsSort.toggleSort}
-                                className="py-3 pl-5 pr-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
+                      <>
+                        <div className="md:hidden space-y-3">
+                          {sortedHoldings.map((holding) => {
+                            const mark =
+                              holding.ltp > 0 ? holding.ltp : holding.avgPrice;
+                            const investedVal = holding.qty * holding.avgPrice;
+                            const currentVal = holding.qty * mark;
+                            const pnl = currentVal - investedVal;
+                            const pnlPct =
+                              investedVal > 0 ? (pnl / investedVal) * 100 : 0;
+                            const isProfit = pnl >= 0;
+                            const symKey = `${holding.symbol.toUpperCase()}:${(
+                              holding.exchange || "NSE"
+                            ).toUpperCase()}`;
+                            const stratInfo = buyStrategiesBySymbol.get(symKey);
+                            return (
+                              <div
+                                key={`mobile-hold-${holding.symbol}-${holding.exchange}`}
+                                className="rounded-lg border border-border bg-bg-secondary/40 p-4 space-y-3"
                               >
-                                Symbol
-                              </SortableTh>
-                              <th className="py-3 px-2 text-left text-xs font-semibold uppercase tracking-wider text-text-tertiary">
-                                Strategies
-                              </th>
-                              <SortableTh
-                                sortKey="qty"
-                                activeKey={holdingsSort.sortKey}
-                                direction={holdingsSort.sortDir}
-                                onSort={holdingsSort.toggleSort}
-                                align="right"
-                                className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
-                              >
-                                Qty
-                              </SortableTh>
-                              <SortableTh
-                                sortKey="avg"
-                                activeKey={holdingsSort.sortKey}
-                                direction={holdingsSort.sortDir}
-                                onSort={holdingsSort.toggleSort}
-                                align="right"
-                                className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
-                              >
-                                Avg
-                              </SortableTh>
-                              <SortableTh
-                                sortKey="ltp"
-                                activeKey={holdingsSort.sortKey}
-                                direction={holdingsSort.sortDir}
-                                onSort={holdingsSort.toggleSort}
-                                align="right"
-                                className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
-                              >
-                                LTP
-                              </SortableTh>
-                              <SortableTh
-                                sortKey="invested"
-                                activeKey={holdingsSort.sortKey}
-                                direction={holdingsSort.sortDir}
-                                onSort={holdingsSort.toggleSort}
-                                align="right"
-                                className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
-                              >
-                                Invested
-                              </SortableTh>
-                              <SortableTh
-                                sortKey="value"
-                                activeKey={holdingsSort.sortKey}
-                                direction={holdingsSort.sortDir}
-                                onSort={holdingsSort.toggleSort}
-                                align="right"
-                                className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
-                              >
-                                Value
-                              </SortableTh>
-                              <SortableTh
-                                sortKey="pnl"
-                                activeKey={holdingsSort.sortKey}
-                                direction={holdingsSort.sortDir}
-                                onSort={holdingsSort.toggleSort}
-                                align="right"
-                                className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
-                              >
-                                P&amp;L
-                              </SortableTh>
-                              <SortableTh
-                                sortKey="pnlPct"
-                                activeKey={holdingsSort.sortKey}
-                                direction={holdingsSort.sortDir}
-                                onSort={holdingsSort.toggleSort}
-                                align="right"
-                                className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
-                              >
-                                P&amp;L %
-                              </SortableTh>
-                              <SortableTh
-                                sortKey="dayPct"
-                                activeKey={holdingsSort.sortKey}
-                                direction={holdingsSort.sortDir}
-                                onSort={holdingsSort.toggleSort}
-                                align="right"
-                                className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
-                              >
-                                Day %
-                              </SortableTh>
-                              <th className="py-3 pl-2 pr-5 text-center text-xs font-semibold uppercase tracking-wider text-text-tertiary">
-                                Action
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {sortedHoldings.map((holding) => {
-                              const mark =
-                                holding.ltp > 0 ? holding.ltp : holding.avgPrice;
-                              const investedVal = holding.qty * holding.avgPrice;
-                              const currentVal = holding.qty * mark;
-                              const pnl = currentVal - investedVal;
-                              const pnlPct =
-                                investedVal > 0 ? (pnl / investedVal) * 100 : 0;
-                              const isProfit = pnl >= 0;
-                              const symKey = `${holding.symbol.toUpperCase()}:${(
-                                holding.exchange || "NSE"
-                              ).toUpperCase()}`;
-                              const stratInfo = buyStrategiesBySymbol.get(symKey);
-                              return (
-                                <tr
-                                  key={`${holding.symbol}-${holding.exchange}`}
-                                  className="border-b border-border/50 hover:bg-bg-hover/50"
-                                >
-                                  <td className="py-3 pl-5 pr-2">
-                                    <span className="font-medium text-text-primary">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="font-semibold text-text-primary truncate">
                                       {holding.symbol}
-                                    </span>
-                                    <span className="ml-1 text-xs text-text-tertiary">
+                                    </p>
+                                    <p className="text-xs text-text-tertiary">
                                       {holding.exchange}
-                                    </span>
-                                  </td>
-                                  <td className="py-3 px-2 max-w-[140px]">
-                                    {stratInfo && stratInfo.names.length > 0 ? (
-                                      <StrategyBadges
-                                        names={stratInfo.names}
-                                        unknownCount={stratInfo.unknown}
-                                        size="sm"
-                                      />
-                                    ) : (
-                                      <span className="text-xs text-text-tertiary">
-                                        —
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="py-3 px-2 text-right text-text-secondary tabular-nums">
-                                    {formatNumber(holding.qty)}
-                                  </td>
-                                  <td className="py-3 px-2 text-right text-text-secondary tabular-nums whitespace-nowrap">
-                                    {formatCurrency(holding.avgPrice)}
-                                  </td>
-                                  <td className="py-3 px-2 text-right text-text-secondary tabular-nums whitespace-nowrap">
-                                    {formatCurrency(mark)}
-                                  </td>
-                                  <td className="py-3 px-2 text-right text-text-secondary tabular-nums whitespace-nowrap">
-                                    {formatCurrency(investedVal)}
-                                  </td>
-                                  <td className="py-3 px-2 text-right text-text-secondary tabular-nums whitespace-nowrap">
-                                    {formatCurrency(currentVal)}
-                                  </td>
-                                  <td
-                                    className={cn(
-                                      "py-3 px-2 text-right font-medium tabular-nums whitespace-nowrap",
-                                      isProfit ? "text-profit" : "text-loss"
-                                    )}
-                                  >
-                                    {isProfit ? "+" : ""}
-                                    {formatCurrency(pnl)}
-                                  </td>
-                                  <td
-                                    className={cn(
-                                      "py-3 px-2 text-right font-medium tabular-nums",
-                                      isProfit ? "text-profit" : "text-loss"
-                                    )}
-                                  >
-                                    {formatPercent(pnlPct)}
-                                  </td>
-                                  <td className="py-3 px-2 text-right">
-                                    <span
+                                    </p>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <p
                                       className={cn(
-                                        "text-xs font-medium",
+                                        "text-sm font-semibold tabular-nums",
+                                        isProfit ? "text-profit" : "text-loss"
+                                      )}
+                                    >
+                                      {isProfit ? "+" : ""}
+                                      {formatCurrency(pnl)}
+                                    </p>
+                                    <p
+                                      className={cn(
+                                        "text-xs tabular-nums",
+                                        isProfit ? "text-profit" : "text-loss"
+                                      )}
+                                    >
+                                      {formatPercent(pnlPct)}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="grid grid-cols-2 gap-3 text-xs">
+                                  <div>
+                                    <p className="text-text-tertiary">Qty</p>
+                                    <p className="font-medium text-text-primary tabular-nums">
+                                      {formatNumber(holding.qty)}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <p className="text-text-tertiary">Avg / LTP</p>
+                                    <p className="font-medium text-text-primary tabular-nums">
+                                      {formatCurrency(holding.avgPrice)} /{" "}
+                                      {formatCurrency(mark)}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <p className="text-text-tertiary">Invested</p>
+                                    <p className="font-medium text-text-primary tabular-nums">
+                                      {formatCurrency(investedVal)}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <p className="text-text-tertiary">Value</p>
+                                    <p className="font-medium text-text-primary tabular-nums">
+                                      {formatCurrency(currentVal)}
+                                    </p>
+                                  </div>
+                                  <div className="col-span-2">
+                                    <p className="text-text-tertiary">Day %</p>
+                                    <p
+                                      className={cn(
+                                        "font-medium tabular-nums",
                                         holding.dayChange >= 0
                                           ? "text-profit"
                                           : "text-loss"
                                       )}
                                     >
                                       {formatPercent(holding.dayChange)}
-                                    </span>
-                                  </td>
-                                  <td className="py-3 pl-2 pr-5">
-                                    <div className="flex items-center justify-center gap-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleHoldingTrade(holding, "BUY")
-                                        }
-                                        className="text-xs font-semibold text-accent hover:text-brand bg-accent-muted hover:bg-accent/30 px-2 py-1 rounded transition-colors"
+                                    </p>
+                                  </div>
+                                </div>
+                                {stratInfo && stratInfo.names.length > 0 && (
+                                  <StrategyBadges
+                                    names={stratInfo.names}
+                                    unknownCount={stratInfo.unknown}
+                                    size="sm"
+                                  />
+                                )}
+                                <div className="flex gap-2 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleHoldingTrade(holding, "BUY")
+                                    }
+                                    className="flex-1 rounded-lg border border-accent/25 bg-accent-muted py-2 text-xs font-semibold text-accent"
+                                  >
+                                    Buy more
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleHoldingTrade(holding, "SELL")
+                                    }
+                                    className="flex-1 rounded-lg border border-orange-500/25 bg-orange-900/20 py-2 text-xs font-semibold text-orange-400"
+                                  >
+                                    Sell
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div className="hidden md:block overflow-x-auto -mx-5">
+                          <table className="w-full text-sm min-w-[760px]">
+                            <thead>
+                              <tr className="border-b border-border">
+                                <SortableTh
+                                  sortKey="symbol"
+                                  activeKey={holdingsSort.sortKey}
+                                  direction={holdingsSort.sortDir}
+                                  onSort={holdingsSort.toggleSort}
+                                  className="py-3 pl-5 pr-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
+                                >
+                                  Symbol
+                                </SortableTh>
+                                <th className="py-3 px-2 text-left text-xs font-semibold uppercase tracking-wider text-text-tertiary">
+                                  Strategies
+                                </th>
+                                <SortableTh
+                                  sortKey="qty"
+                                  activeKey={holdingsSort.sortKey}
+                                  direction={holdingsSort.sortDir}
+                                  onSort={holdingsSort.toggleSort}
+                                  align="right"
+                                  className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
+                                >
+                                  Qty
+                                </SortableTh>
+                                <SortableTh
+                                  sortKey="avg"
+                                  activeKey={holdingsSort.sortKey}
+                                  direction={holdingsSort.sortDir}
+                                  onSort={holdingsSort.toggleSort}
+                                  align="right"
+                                  className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
+                                >
+                                  Avg
+                                </SortableTh>
+                                <SortableTh
+                                  sortKey="ltp"
+                                  activeKey={holdingsSort.sortKey}
+                                  direction={holdingsSort.sortDir}
+                                  onSort={holdingsSort.toggleSort}
+                                  align="right"
+                                  className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
+                                >
+                                  LTP
+                                </SortableTh>
+                                <SortableTh
+                                  sortKey="invested"
+                                  activeKey={holdingsSort.sortKey}
+                                  direction={holdingsSort.sortDir}
+                                  onSort={holdingsSort.toggleSort}
+                                  align="right"
+                                  className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
+                                >
+                                  Invested
+                                </SortableTh>
+                                <SortableTh
+                                  sortKey="value"
+                                  activeKey={holdingsSort.sortKey}
+                                  direction={holdingsSort.sortDir}
+                                  onSort={holdingsSort.toggleSort}
+                                  align="right"
+                                  className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
+                                >
+                                  Value
+                                </SortableTh>
+                                <SortableTh
+                                  sortKey="pnl"
+                                  activeKey={holdingsSort.sortKey}
+                                  direction={holdingsSort.sortDir}
+                                  onSort={holdingsSort.toggleSort}
+                                  align="right"
+                                  className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
+                                >
+                                  P&amp;L
+                                </SortableTh>
+                                <SortableTh
+                                  sortKey="pnlPct"
+                                  activeKey={holdingsSort.sortKey}
+                                  direction={holdingsSort.sortDir}
+                                  onSort={holdingsSort.toggleSort}
+                                  align="right"
+                                  className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
+                                >
+                                  P&amp;L %
+                                </SortableTh>
+                                <SortableTh
+                                  sortKey="dayPct"
+                                  activeKey={holdingsSort.sortKey}
+                                  direction={holdingsSort.sortDir}
+                                  onSort={holdingsSort.toggleSort}
+                                  align="right"
+                                  className="py-3 px-2 text-xs font-semibold uppercase tracking-wider text-text-tertiary"
+                                >
+                                  Day %
+                                </SortableTh>
+                                <th className="py-3 pl-2 pr-5 text-center text-xs font-semibold uppercase tracking-wider text-text-tertiary">
+                                  Action
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {sortedHoldings.map((holding) => {
+                                const mark =
+                                  holding.ltp > 0 ? holding.ltp : holding.avgPrice;
+                                const investedVal = holding.qty * holding.avgPrice;
+                                const currentVal = holding.qty * mark;
+                                const pnl = currentVal - investedVal;
+                                const pnlPct =
+                                  investedVal > 0 ? (pnl / investedVal) * 100 : 0;
+                                const isProfit = pnl >= 0;
+                                const symKey = `${holding.symbol.toUpperCase()}:${(
+                                  holding.exchange || "NSE"
+                                ).toUpperCase()}`;
+                                const stratInfo = buyStrategiesBySymbol.get(symKey);
+                                return (
+                                  <tr
+                                    key={`${holding.symbol}-${holding.exchange}`}
+                                    className="border-b border-border/50 hover:bg-bg-hover/50"
+                                  >
+                                    <td className="py-3 pl-5 pr-2">
+                                      <span className="font-medium text-text-primary">
+                                        {holding.symbol}
+                                      </span>
+                                      <span className="ml-1 text-xs text-text-tertiary">
+                                        {holding.exchange}
+                                      </span>
+                                    </td>
+                                    <td className="py-3 px-2 max-w-[140px]">
+                                      {stratInfo && stratInfo.names.length > 0 ? (
+                                        <StrategyBadges
+                                          names={stratInfo.names}
+                                          unknownCount={stratInfo.unknown}
+                                          size="sm"
+                                        />
+                                      ) : (
+                                        <span className="text-xs text-text-tertiary">
+                                          —
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="py-3 px-2 text-right text-text-secondary tabular-nums">
+                                      {formatNumber(holding.qty)}
+                                    </td>
+                                    <td className="py-3 px-2 text-right text-text-secondary tabular-nums whitespace-nowrap">
+                                      {formatCurrency(holding.avgPrice)}
+                                    </td>
+                                    <td className="py-3 px-2 text-right text-text-secondary tabular-nums whitespace-nowrap">
+                                      {formatCurrency(mark)}
+                                    </td>
+                                    <td className="py-3 px-2 text-right text-text-secondary tabular-nums whitespace-nowrap">
+                                      {formatCurrency(investedVal)}
+                                    </td>
+                                    <td className="py-3 px-2 text-right text-text-secondary tabular-nums whitespace-nowrap">
+                                      {formatCurrency(currentVal)}
+                                    </td>
+                                    <td
+                                      className={cn(
+                                        "py-3 px-2 text-right font-medium tabular-nums whitespace-nowrap",
+                                        isProfit ? "text-profit" : "text-loss"
+                                      )}
+                                    >
+                                      {isProfit ? "+" : ""}
+                                      {formatCurrency(pnl)}
+                                    </td>
+                                    <td
+                                      className={cn(
+                                        "py-3 px-2 text-right font-medium tabular-nums",
+                                        isProfit ? "text-profit" : "text-loss"
+                                      )}
+                                    >
+                                      {formatPercent(pnlPct)}
+                                    </td>
+                                    <td className="py-3 px-2 text-right">
+                                      <span
+                                        className={cn(
+                                          "text-xs font-medium",
+                                          holding.dayChange >= 0
+                                            ? "text-profit"
+                                            : "text-loss"
+                                        )}
                                       >
-                                        Buy more
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleHoldingTrade(holding, "SELL")
-                                        }
-                                        className="text-xs font-semibold text-orange-400 hover:text-orange-300 bg-orange-900/20 hover:bg-orange-900/40 px-2 py-1 rounded transition-colors"
-                                      >
-                                        Sell
-                                      </button>
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
+                                        {formatPercent(holding.dayChange)}
+                                      </span>
+                                    </td>
+                                    <td className="py-3 pl-2 pr-5">
+                                      <div className="flex items-center justify-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleHoldingTrade(holding, "BUY")
+                                          }
+                                          className="text-xs font-semibold text-accent hover:text-brand bg-accent-muted hover:bg-accent/30 px-2 py-1 rounded transition-colors"
+                                        >
+                                          Buy more
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleHoldingTrade(holding, "SELL")
+                                          }
+                                          className="text-xs font-semibold text-orange-400 hover:text-orange-300 bg-orange-900/20 hover:bg-orange-900/40 px-2 py-1 rounded transition-colors"
+                                        >
+                                          Sell
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
                     )}
                   </div>
                 )}

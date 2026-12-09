@@ -23,13 +23,19 @@ interface LiveTabBarProps {
 const TABS: {
   id: LiveTradingTab;
   label: string;
+  shortLabel: string;
   countKey?: keyof LiveTabBarProps["counts"];
 }[] = [
-  { id: "holdings", label: "Holdings", countKey: "holdings" },
-  { id: "positions", label: "Positions", countKey: "positions" },
-  { id: "strategies", label: "Strategies Performance", countKey: "strategies" },
-  { id: "trades", label: "Trades", countKey: "trades" },
-  { id: "health", label: "Health" },
+  { id: "holdings", label: "Holdings", shortLabel: "Holdings", countKey: "holdings" },
+  { id: "positions", label: "Positions", shortLabel: "Positions", countKey: "positions" },
+  {
+    id: "strategies",
+    label: "Strategies Performance",
+    shortLabel: "Strategies",
+    countKey: "strategies",
+  },
+  { id: "trades", label: "Trades", shortLabel: "Trades", countKey: "trades" },
+  { id: "health", label: "Health", shortLabel: "Health" },
 ];
 
 export default function LiveTabBar({ active, onChange, counts }: LiveTabBarProps) {
@@ -39,7 +45,7 @@ export default function LiveTabBar({ active, onChange, counts }: LiveTabBarProps
       aria-label="Live trading sections"
     >
       <div
-        className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+        className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 md:flex md:flex-wrap md:gap-1.5"
         role="tablist"
       >
         {TABS.map((tab) => {
@@ -53,17 +59,18 @@ export default function LiveTabBar({ active, onChange, counts }: LiveTabBarProps
               aria-selected={isActive}
               onClick={() => onChange(tab.id)}
               className={cn(
-                "inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors whitespace-nowrap",
+                "inline-flex min-w-0 items-center justify-center gap-1 rounded-lg px-2 py-2 text-xs font-medium transition-colors sm:text-sm md:shrink-0 md:justify-start md:gap-1.5 md:px-3.5",
                 isActive
                   ? "bg-emerald-100 text-emerald-950 ring-1 ring-emerald-400/50"
                   : "bg-bg-secondary text-text-secondary hover:bg-bg-tertiary hover:text-text-primary"
               )}
             >
-              {tab.label}
+              <span className="truncate md:hidden">{tab.shortLabel}</span>
+              <span className="hidden md:inline">{tab.label}</span>
               {count != null && count > 0 && (
                 <span
                   className={cn(
-                    "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
+                    "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums shrink-0",
                     isActive
                       ? "bg-emerald-200 text-emerald-950"
                       : "bg-bg-tertiary text-text-tertiary"
