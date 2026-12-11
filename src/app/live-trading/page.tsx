@@ -1056,7 +1056,16 @@ function LiveTradingContent() {
     setOrderType("MARKET");
     setPrice("");
     setTriggerPrice("");
-    orderFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // Order ticket is gated by orderPanelOpen — must open it (same as Exit / Place Order).
+    setOrderPanelOpen(true);
+    setTimeout(
+      () =>
+        orderFormRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "nearest",
+        }),
+      50
+    );
   };
 
   const handleSquareOffAll = async () => {
