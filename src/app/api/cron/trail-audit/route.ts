@@ -9,6 +9,7 @@ import {
 import { persistPaperStateAdmin } from "@/lib/compliance/paper-persist";
 import { resolveAutomationSettings } from "@/lib/settings/automation-settings";
 import { ensurePositions, getOpenPositions } from "@/lib/portfolio/position-manager";
+import type { PaperPosition } from "@/lib/portfolio/types";
 import {
   applyPaperRiskExits,
   evaluatePositionRiskExit,
@@ -75,7 +76,7 @@ export async function GET(request: NextRequest) {
       repairedCount = repaired.repaired;
       const byId = new Map(repaired.positions.map((p) => [p.id, p]));
       // Refresh LTP from Yahoo so trail check uses live price vs recovered peak.
-      const withLtp = [];
+      const withLtp: PaperPosition[] = [];
       for (const p of repaired.positions) {
         let ltp = p.ltp;
         try {
