@@ -6,6 +6,8 @@ import {
   ArrowUpRight,
   Clock,
   Loader2,
+  Search,
+  X,
   XCircle,
 } from "lucide-react";
 import {
@@ -78,8 +80,10 @@ export default function LiveTradesPanel({
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [tradesPage, setTradesPage] = useState(1);
+  const [symbolQuery, setSymbolQuery] = useState("");
 
   const enrichedTrades = useMemo(() => attachFifoNetPnl(trades), [trades]);
+  const symbolQueryNorm = symbolQuery.trim().toUpperCase();
 
   const tradeDateRange = useMemo(
     () =>
@@ -89,13 +93,20 @@ export default function LiveTradesPanel({
       }),
     [tradePeriod, customFrom, customTo]
   );
-  const periodFilteredTrades = useMemo(
-    () => filterTradesByDateRange(enrichedTrades, tradeDateRange),
-    [enrichedTrades, tradeDateRange]
-  );
+  const periodFilteredTrades = useMemo(() => {
+    const byDate = filterTradesByDateRange(enrichedTrades, tradeDateRange);
+    if (!symbolQueryNorm) return byDate;
+    return byDate.filter((t) => {
+      const sym = (t.symbol || "").toUpperCase();
+      const strat = (t.displayStrategyName || "").toUpperCase();
+      return (
+        sym.includes(symbolQueryNorm) || strat.includes(symbolQueryNorm)
+      );
+    });
+  }, [enrichedTrades, tradeDateRange, symbolQueryNorm]);
   const periodTotals = useMemo(
-    () => computeTradePeriodTotals(enrichedTrades, tradeDateRange),
-    [enrichedTrades, tradeDateRange]
+    () => computeTradePeriodTotals(periodFilteredTrades, tradeDateRange),
+    [periodFilteredTrades, tradeDateRange]
   );
   const periodLabel = tradePeriodLabel(tradePeriod, tradeDateRange);
 
@@ -127,6 +138,7 @@ export default function LiveTradesPanel({
     tradePeriod,
     customFrom,
     customTo,
+    symbolQueryNorm,
     tradesSort.sortKey,
     tradesSort.sortDir,
     trades.length,
@@ -137,13 +149,20 @@ export default function LiveTradesPanel({
     [sortedEnrichedTrades, tradesPage]
   );
   const paged = tradesPagination.pageItems;
-  const open = (openOrders ?? []).filter(
-    (o) =>
-      !o.fromHistory &&
-      ["PENDING", "OPEN", "TRIGGER PENDING"].includes(
+  const open = (openOrders ?? []).filter((o) => {
+    if (
+      o.fromHistory ||
+      !["PENDING", "OPEN", "TRIGGER PENDING"].includes(
         (o.status || "").toUpperCase()
       )
-  );
+    ) {
+      return false;
+    }
+    if (!symbolQueryNorm) return true;
+    const sym = (o.symbol || "").toUpperCase();
+    const strat = (o.strategyName || "").toUpperCase();
+    return sym.includes(symbolQueryNorm) || strat.includes(symbolQueryNorm);
+  });
 
   return (
     <div className="card">
@@ -235,6 +254,31 @@ export default function LiveTradesPanel({
             </div>
           )}
 
+          <div className="relative max-w-md">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-tertiary"
+              aria-hidden
+            />
+            <input
+              type="search"
+              value={symbolQuery}
+              onChange={(e) => setSymbolQuery(e.target.value)}
+              placeholder="Search symbol or strategy…"
+              aria-label="Search trades by symbol or strategy"
+              className="w-full rounded-md border border-border bg-bg-secondary py-2 pl-9 pr-9 text-sm text-text-primary placeholder:text-text-tertiary focus:border-accent focus:outline-none"
+            />
+            {symbolQuery && (
+              <button
+                type="button"
+                onClick={() => setSymbolQuery("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-text-tertiary hover:text-text-primary"
+                aria-label="Clear search"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             <div className="rounded-lg border border-border/60 bg-bg-secondary/40 px-3 py-2">
               <p className="text-[10px] uppercase tracking-wide text-text-tertiary">
@@ -316,7 +360,9 @@ export default function LiveTradesPanel({
         </div>
       ) : periodFilteredTrades.length === 0 ? (
         <div className="py-12 text-center text-text-tertiary">
-          No trades in {periodLabel.toLowerCase()}.
+          {symbolQueryNorm
+            ? `No trades matching “${symbolQuery.trim()}” in ${periodLabel.toLowerCase()}.`
+            : `No trades in ${periodLabel.toLowerCase()}.`}
         </div>
       ) : (
         <>
