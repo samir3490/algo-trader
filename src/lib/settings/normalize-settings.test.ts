@@ -49,7 +49,7 @@ describe("normalizeAppSettings", () => {
     assert.equal(out.paperMaxOrderValue, 500_000);
   });
 
-  it("enables basic 2% stop / dual trailing at +2% and +5% when rule is on", () => {
+  it("enables basic 4% stop / dual trailing at +2% and +5% when rule is on", () => {
     const out = normalizeAppSettings({
       ...DEFAULT_SETTINGS,
       ruleBasicExits2and5: true,
@@ -67,7 +67,7 @@ describe("normalizeAppSettings", () => {
     });
     assert.equal(out.autoStopLoss, true);
     assert.equal(out.autoTakeProfit, true);
-    assert.equal(out.stopLossPercent, 2);
+    assert.equal(out.stopLossPercent, 4);
     assert.equal(out.takeProfitPercent, 5);
     assert.equal(out.autoTrailingStop, true);
     assert.equal(out.trailingStopPercent, 2);

@@ -193,8 +193,8 @@ function SettingsTabBar({
 }) {
   const tabs: { id: SettingsTab; label: string; hint: string }[] = [
     { id: "rules", label: "Paper Rules", hint: "Simulated" },
-    { id: "live-rules", label: "Live Rules", hint: "Real money" },
     { id: "paper", label: "Paper Trading", hint: "Simulated" },
+    { id: "live-rules", label: "Live Rules", hint: "Real money" },
     { id: "live", label: "Live Trading", hint: "Real money" },
     { id: "general", label: "General", hint: "Alerts & accounts" },
   ];
@@ -216,11 +216,9 @@ function SettingsTabBar({
             active === tab.id
               ? tab.id === "live" || tab.id === "live-rules"
                 ? "bg-emerald-100 text-emerald-950 ring-1 ring-emerald-400/50"
-                : tab.id === "paper"
+                : tab.id === "paper" || tab.id === "rules"
                   ? "bg-sky-100 text-sky-950 ring-1 ring-sky-400/50"
-                  : tab.id === "rules"
-                    ? "bg-emerald-100 text-emerald-950 ring-1 ring-emerald-400/50"
-                    : "bg-bg-elevated text-text-primary ring-1 ring-border"
+                  : "bg-bg-elevated text-text-primary ring-1 ring-border"
               : "text-text-secondary hover:bg-bg-tertiary hover:text-text-primary"
           )}
         >
@@ -1172,27 +1170,28 @@ function SettingsContent() {
       <SettingsTabBar active={activeTab} onChange={setActiveTab} />
 
       {activeTab === "rules" && (
-        <section className="card">
+        <>
+        <ModeBanner mode="paper" />
+        <section className="card border-sky-200">
           <div className="flex items-center gap-3 mb-4">
-            <div className="rounded-lg bg-emerald-100 p-2">
-              <ListChecks className="h-5 w-5 text-emerald-700" />
+            <div className="rounded-lg bg-sky-100 p-2">
+              <ListChecks className="h-5 w-5 text-sky-800" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-text-primary">
+              <h2 className="text-lg font-semibold text-sky-950">
                 Paper trading rules
               </h2>
-              <p className="text-xs text-text-secondary">
-                Everything we applied over time — turn a rule off to test what
-                still works. Save after changing, then wait for the next scan.
+              <p className="text-xs text-sky-800/80">
+                Simulated only — turn a rule off to test what still works. Save
+                after changing, then wait for the next scan.
               </p>
             </div>
           </div>
 
-          <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
-            <p className="text-xs text-emerald-950 leading-relaxed">
-              Checked = rule is active on cron. Unchecked = use the matching
-              fields on the Paper / General tabs (or skip that behavior). Active
-              now:{" "}
+          <div className="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3">
+            <p className="text-xs text-sky-950 leading-relaxed">
+              Checked = rule is active on paper cron. Unchecked = use the matching
+              fields on the Paper Trading tab. Active now:{" "}
               <strong>
                 {
                   RULE_UI_KEYS.filter(
@@ -1269,16 +1268,19 @@ function SettingsContent() {
             affect live algo trading.
           </p>
         </section>
+        </>
       )}
 
       {activeTab === "live-rules" && (
+        <>
+        <ModeBanner mode="live" />
         <section className="card border-emerald-200">
           <div className="flex items-center gap-3 mb-4">
             <div className="rounded-lg bg-emerald-100 p-2">
               <ListChecks className="h-5 w-5 text-emerald-800" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-text-primary">
+              <h2 className="text-lg font-semibold text-emerald-950">
                 Live trading rules
               </h2>
               <p className="text-xs text-text-secondary">
@@ -1377,6 +1379,7 @@ function SettingsContent() {
             );
           })}
         </section>
+        </>
       )}
 
       {activeTab === "live" && (
@@ -1968,7 +1971,7 @@ function SettingsContent() {
                 </h2>
                 <p className="text-xs text-text-secondary">
                   Same layout as paper risk — values are live-only. Live Rules basic
-                  exits (−2% stop / +2% &amp; +5% trailing) override these when that
+                  exits (−4% stop / +2% &amp; +5% trailing) override these when that
                   rule is on.
                 </p>
               </div>
@@ -1981,8 +1984,9 @@ function SettingsContent() {
                     Auto trailing stop
                   </p>
                   <p className="text-xs text-text-tertiary">
-                    Stage 1 ~+{settings.liveTrading.stopLossPercent}% · stage 2 +
-                    {settings.liveTrading.takeProfitPercent}% (no hard take-profit)
+                    Stage 1 ~+2% · stage 2 +
+                    {settings.liveTrading.takeProfitPercent}% (no hard take-profit).
+                    Hard stop is −{settings.liveTrading.stopLossPercent}%.
                   </p>
                 </div>
                 <label className="relative inline-flex cursor-pointer items-center">
@@ -2041,6 +2045,11 @@ function SettingsContent() {
                   }
                   className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
+                {settings.liveRules.basicExits2and5 && (
+                  <p className="text-xs text-emerald-800 mt-1">
+                    Live Rules → Basic exits is ON, so cron will keep this at −4% (trail still +2% / +5%). Turn that rule off to use a custom %.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-medium text-text-secondary mb-1.5">
@@ -2158,14 +2167,14 @@ function SettingsContent() {
       {/* ── Paper Trading Settings ──────────────────────────────────────── */}
       <section className="card border-sky-200">
         <div className="flex items-center gap-3 mb-5">
-          <div className="rounded-lg bg-accent-muted p-2">
-            <Wallet className="h-5 w-5 text-accent" />
+          <div className="rounded-lg bg-sky-100 p-2">
+            <Wallet className="h-5 w-5 text-sky-800" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-text-primary">
+            <h2 className="text-lg font-semibold text-sky-950">
               Paper Trading
             </h2>
-            <p className="text-xs text-text-secondary">
+            <p className="text-xs text-sky-800/80">
               Simulated portfolio, sizing, and reset — does not affect live Zerodha orders
             </p>
           </div>
@@ -2630,6 +2639,11 @@ function SettingsContent() {
               }
               className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
+            {settings.paperRules.basicExits2and5 && (
+              <p className="text-xs text-sky-800 mt-1">
+                Paper Rules → Basic exits is ON, so cron will keep this at −4% (and trail at +2% / +5%). Turn that rule off to use a custom %.
+              </p>
+            )}
           </div>
 
           <div>
@@ -2845,8 +2859,8 @@ function SettingsContent() {
             <div>
               <p className="text-sm font-medium text-text-primary">Trailing stop-loss</p>
               <p className="text-xs text-text-tertiary">
-                Stage 1 after ~+{settings.riskManagement.stopLossPercent}% peak; stage 2 after +
-                {settings.riskManagement.takeProfitPercent}% peak — exit when price falls the trail % from peak (no hard take-profit sell).
+                Stage 1 after ~+2% peak; stage 2 after +
+                {settings.riskManagement.takeProfitPercent}% peak — exit when price falls the trail % from peak (no hard take-profit sell). Hard stop is −{settings.riskManagement.stopLossPercent}%.
               </p>
             </div>
           </div>
@@ -2855,7 +2869,7 @@ function SettingsContent() {
             <>
               <div>
                 <label className="block text-xs font-medium text-text-secondary mb-1.5">
-                  Stage-1 trail after ~+{settings.riskManagement.stopLossPercent}% (%)
+                  Stage-1 trail distance from peak (%)
                 </label>
                 <input
                   type="number"

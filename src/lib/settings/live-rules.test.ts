@@ -58,7 +58,7 @@ describe("live rules parity / regression", () => {
     const after = normalizeAppSettings(before);
     assert.equal(after.stopLossPercent, 9);
     assert.equal(after.takeProfitPercent, 20);
-    assert.equal(after.liveStopLossPercent, 2);
+    assert.equal(after.liveStopLossPercent, 4);
     assert.equal(after.liveTakeProfitPercent, 5);
     assert.equal(after.liveMaxPositions, 10);
     assert.equal(after.liveMirrorPaperAutomation, false);

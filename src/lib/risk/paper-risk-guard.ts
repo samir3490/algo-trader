@@ -185,16 +185,13 @@ export function peakProfitPercent(
 }
 
 /**
- * Stage-1 trail arms once peak ≥ ~+2% (stopLoss % or 2).
+ * Stage-1 trail arms once peak ≥ ~+2% (independent of a wider hard stop, e.g. −4%).
  * Stage-2 trail arms once peak ≥ take-profit % (default +5%) — not a hard exit.
  */
 export function trailingArmThresholdPercent(
-  settings: Pick<AppSettings, "takeProfitPercent" | "stopLossPercent">
+  _settings?: Pick<AppSettings, "takeProfitPercent" | "stopLossPercent">
 ): number {
-  const stopLoss = settings.stopLossPercent ?? 0;
-  if (stopLoss > 0) return Math.max(stopLoss, 1);
-  const takeProfit = settings.takeProfitPercent ?? 0;
-  return takeProfit > 0 ? takeProfit : 0;
+  return 2;
 }
 
 /** Whether peak price has reached the stage-1 min-profit % (arms trailing stop). */

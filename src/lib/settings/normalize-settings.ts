@@ -79,7 +79,8 @@ export function normalizeAppSettings(settings: AppSettings): AppSettings {
     next.autoStopLoss = true;
     // autoTakeProfit = enable stage-2 trailing at +5% (not a hard +5% exit).
     next.autoTakeProfit = true;
-    next.stopLossPercent = 2;
+    // Hard stop −4% (wider than daily noise); trail still arms at +2% / +5%.
+    next.stopLossPercent = 4;
     next.takeProfitPercent = 5;
     next.autoTrailingStop = true;
     next.trailingStopPercent = 2;
@@ -142,7 +143,7 @@ export function normalizeAppSettings(settings: AppSettings): AppSettings {
   if (isLiveRuleOn(next, "liveRuleBasicExits2and5")) {
     next.liveAutoStopLoss = true;
     next.liveAutoTakeProfit = true;
-    next.liveStopLossPercent = 2;
+    next.liveStopLossPercent = 4;
     next.liveTakeProfitPercent = 5;
     next.liveAutoTrailingStop = true;
     next.liveTrailingStopPercent = 2;
