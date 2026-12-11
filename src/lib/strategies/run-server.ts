@@ -10,6 +10,7 @@ import {
 import {
   applyPaperRiskExits,
   ratchetPositionPeakPrices,
+  repairStalePeaksFromYahooHistory,
   type RiskExitMarketContext,
 } from "@/lib/risk/paper-risk-guard";
 import { syncCorporateActions } from "@/lib/corporate-actions/sync";
@@ -187,20 +188,30 @@ function pruneDedupeKeys(keys: string[]): string[] {
 
 async function refreshPaperHoldingsLtp(
   holdings: PaperTradingState["holdings"]
-): Promise<NonNullable<PaperTradingState["holdings"]>> {
-  if (!holdings?.length) return [];
+): Promise<{
+  holdings: NonNullable<PaperTradingState["holdings"]>;
+  /** Max of LTP and session day-high — used to ratchet peakPrice. */
+  peakHintByKey: Record<string, number>;
+}> {
+  if (!holdings?.length) return { holdings: [], peakHintByKey: {} };
   const updated = [];
+  const peakHintByKey: Record<string, number> = {};
   for (const h of holdings) {
     let ltp = h.ltp > 0 ? h.ltp : h.avgPrice;
+    let peakHint = ltp;
     try {
       const q = await fetchYahooQuote(h.symbol, h.exchange || "NSE");
       if (q?.lastPrice && q.lastPrice > 0) ltp = q.lastPrice;
+      const dayHigh = q?.high && q.high > 0 ? q.high : 0;
+      peakHint = Math.max(ltp, dayHigh);
     } catch {
       /* keep last ltp */
     }
+    const key = `${h.symbol.trim().toUpperCase()}:${(h.exchange || "NSE").trim().toUpperCase()}`;
+    peakHintByKey[key] = peakHint;
     updated.push({ ...h, ltp });
   }
-  return updated;
+  return { holdings: updated, peakHintByKey };
 }
 
 import { sanitizePaperTradingPayload } from "@/lib/paper-trading/firestore-sanitize";
@@ -697,21 +708,43 @@ export async function runStrategiesForUser(
     recentOrders
   );
   const booksRepaired = booksBefore !== paperHoldingsSignature(paperState);
+  let peaksRatcheted = false;
   if (paperState.holdings?.length) {
+    const refreshed = await refreshPaperHoldingsLtp(paperState.holdings);
     paperState = {
       ...paperState,
-      holdings: await refreshPaperHoldingsLtp(paperState.holdings),
+      holdings: refreshed.holdings,
     };
     const ltpMap: Record<string, number> = {};
     for (const h of paperState.holdings) {
-      ltpMap[symKey(h.symbol, h.exchange)] = h.ltp;
+      const key = symKey(h.symbol, h.exchange);
+      ltpMap[key] = Math.max(
+        h.ltp,
+        refreshed.peakHintByKey[key] ?? 0
+      );
     }
+    const beforePeaks = paperState.positions ?? [];
+    let afterPeaks = ratchetPositionPeakPrices(beforePeaks, ltpMap);
+    // Peaks were never persisted (sanitize dropped peakPrice) — recover from Yahoo highs.
+    const repaired = await repairStalePeaksFromYahooHistory(
+      afterPeaks,
+      fetchYahooHistory
+    );
+    afterPeaks = repaired.positions;
+    peaksRatcheted =
+      repaired.repaired > 0 ||
+      beforePeaks.some((p, i) => {
+        const a = afterPeaks[i];
+        if (!a) return true;
+        return (
+          Math.abs((a.peakPrice ?? 0) - (p.peakPrice ?? 0)) > 0.001 ||
+          Math.abs((a.ltp ?? 0) - (p.ltp ?? 0)) > 0.001
+        );
+      }) ||
+      beforePeaks.length !== afterPeaks.length;
     paperState = {
       ...paperState,
-      positions: ratchetPositionPeakPrices(
-        paperState.positions,
-        ltpMap
-      ),
+      positions: afterPeaks,
       holdings: paperState.holdings,
     };
   }
@@ -734,7 +767,8 @@ export async function runStrategiesForUser(
   if (cashRepaired) {
     paperState = { ...paperState, balance: pnlCheck.portfolio.balance };
   }
-  if (tradesChanged || booksRepaired || cashRepaired) {
+  // Must persist peak ratchets — otherwise trail always uses entry as peak and never exits winners.
+  if (tradesChanged || booksRepaired || cashRepaired || peaksRatcheted) {
     await persistPaperState(db, userId, paperState, recentOrders);
   }
 

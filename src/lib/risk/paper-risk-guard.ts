@@ -350,6 +350,77 @@ export function ratchetPositionPeakPrices(
   });
 }
 
+/**
+ * True when stored peak never left entry (within 1%) while price has moved —
+ * usually means peakPrice was stripped on save and never persisted.
+ */
+export function isPeakStuckAtEntry(
+  position: Pick<PaperPosition, "entryPrice" | "ltp" | "peakPrice">
+): boolean {
+  const entry = position.entryPrice;
+  if (!(entry > 0)) return false;
+  const peak = position.peakPrice ?? entry;
+  if (peak > entry * 1.01) return false;
+  const ltp = position.ltp > 0 ? position.ltp : entry;
+  // Any meaningful move away from entry while peak still ≈ entry.
+  return Math.abs(ltp - entry) / entry >= 0.02 || ltp > peak * 1.005;
+}
+
+/**
+ * Recover missing high-water marks from Yahoo daily highs since entry.
+ * One-shot per stuck position; after peak is saved above entry this no-ops.
+ */
+export async function repairStalePeaksFromYahooHistory(
+  positions: PaperPosition[] | undefined,
+  fetchHistory: (
+    symbol: string,
+    exchange: string,
+    timeframe: "Day"
+  ) => Promise<Array<{ date: Date; high: number }>>
+): Promise<{ positions: PaperPosition[]; repaired: number }> {
+  const list = positions ?? [];
+  let repaired = 0;
+  const out: PaperPosition[] = [];
+
+  for (const p of list) {
+    if (!isPeakStuckAtEntry(p)) {
+      out.push(p);
+      continue;
+    }
+    const entry = p.entryPrice;
+    const storedPeak = p.peakPrice ?? entry;
+    try {
+      const bars = await fetchHistory(p.symbol, p.exchange || "NSE", "Day");
+      const entryMs = p.entryTime ? Date.parse(p.entryTime) : NaN;
+      const fromMs = Number.isFinite(entryMs)
+        ? entryMs - 24 * 60 * 60 * 1000
+        : 0;
+      let histHigh = storedPeak;
+      for (const b of bars) {
+        const t = b.date?.getTime?.() ?? 0;
+        if (fromMs > 0 && t < fromMs) continue;
+        if (b.high > histHigh) histHigh = b.high;
+      }
+      const nextPeak = Math.max(
+        storedPeak,
+        histHigh,
+        p.ltp > 0 ? p.ltp : 0,
+        entry
+      );
+      if (nextPeak > storedPeak + 0.01) {
+        repaired += 1;
+        out.push({ ...p, peakPrice: nextPeak });
+        continue;
+      }
+    } catch {
+      /* keep stored */
+    }
+    out.push(p);
+  }
+
+  return { positions: out, repaired };
+}
+
 export function scanPaperHoldingsForRiskExits(
   holdings: PaperHoldingLike[],
   settings: AppSettings,

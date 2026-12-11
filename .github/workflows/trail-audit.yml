@@ -18,14 +18,25 @@ jobs:
           fi
           BASE="${APP_URL:-https://algo-trader-umber.vercel.app}"
           SECRET="$(printf '%s' "$CRON_SECRET" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-          HTTP=$(curl -sS -m 55 -w "%{http_code}" -o /tmp/trail.json \
+          HTTP=$(curl -sS -m 110 -w "%{http_code}" -o /tmp/trail.json \
             -H "Authorization: Bearer ${SECRET}" \
-            "${BASE}/api/cron/trail-audit?symbol=HCLTECH")
+            "${BASE}/api/cron/trail-audit?symbol=HCLTECH&repair=1")
           echo "HTTP ${HTTP}"
           python3 - <<'PY'
           import json
           d=json.load(open("/tmp/trail.json"))
-          print(json.dumps(d, indent=2)[:12000])
+          print(json.dumps(d, indent=2)[:16000])
+          for u in d.get("users") or []:
+            fr = u.get("focusRow") or {}
+            print("--- FOCUS", fr.get("symbol"), "---")
+            print("entry", fr.get("entry"), "storedPeak", fr.get("storedPeak"),
+                  "histHigh", fr.get("histHighSinceEntry"),
+                  "recoveredPeak", fr.get("recoveredPeak"),
+                  "ltp", fr.get("liveYahooLtp"))
+            print("dropRecovered%", fr.get("dropFromRecoveredPeakPct"),
+                  "shouldExitRecovered", fr.get("shouldExitOnRecoveredPeak"),
+                  "stuck", fr.get("peakStuckAtEntry"))
+            print("repaired", u.get("repairedCount"), "persisted", u.get("repairPersisted"))
           PY
           if [ "$HTTP" != "200" ]; then
             exit 1

@@ -18,8 +18,10 @@ import { loadLiveBook } from "@/lib/live-trading/live-book";
 import { placeLiveAlgoOrder } from "@/lib/live-trading/place-live-algo-order";
 import { isLiveRuleOn } from "@/lib/settings/live-rules";
 import { fetchYahooQuote } from "@/lib/market-data/yahoo";
+import { fetchYahooHistory } from "@/lib/market-data/history";
 import { syncCorporateActions } from "@/lib/corporate-actions/sync";
 import { dayChangePercent } from "@/lib/corporate-actions/detect";
+import { isPeakStuckAtEntry } from "@/lib/risk/paper-risk-guard";
 
 export interface LiveRiskExitResult {
   exits: (RiskExitSignal & { qty?: number; price?: number; orderId?: string })[];
@@ -225,7 +227,35 @@ export async function applyLiveRiskExits(
     }
 
     let priced = await refreshLotLtp(lot);
-    const prevPeak = peaks[sym] ?? priced.avgPrice;
+    let prevPeak = peaks[sym] ?? priced.avgPrice;
+    // Recover missed highs when peak never left avg (same bug class as paper).
+    if (
+      isPeakStuckAtEntry({
+        entryPrice: priced.avgPrice,
+        ltp: priced.ltp,
+        peakPrice: prevPeak,
+      })
+    ) {
+      try {
+        const bars = await fetchYahooHistory(
+          priced.symbol,
+          priced.exchange,
+          "Day"
+        );
+        // No reliable live entry date — only look at ~90 recent sessions.
+        const recent = bars.slice(-90);
+        let histHigh = prevPeak;
+        for (const b of recent) {
+          if (b.high > histHigh) histHigh = b.high;
+        }
+        if (histHigh > prevPeak + 0.01) {
+          prevPeak = histHigh;
+          peaksDirty = true;
+        }
+      } catch {
+        /* keep prevPeak */
+      }
+    }
     const nextPeak = Math.max(prevPeak, priced.ltp, priced.avgPrice);
     if (nextPeak > (peaks[sym] ?? 0)) {
       peaks[sym] = nextPeak;

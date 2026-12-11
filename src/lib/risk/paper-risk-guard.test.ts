@@ -7,6 +7,8 @@ import {
   canPlacePaperBuy,
   applyPaperRiskExits,
   isPastMisSquareOff,
+  isPeakStuckAtEntry,
+  repairStalePeaksFromYahooHistory,
 } from "./paper-risk-guard";
 import { DEFAULT_SETTINGS } from "@/lib/firebase";
 
@@ -272,5 +274,59 @@ describe("isPastMisSquareOff", () => {
   it("returns true after square-off time", () => {
     const late = new Date("2026-05-27T16:00:00+05:30");
     assert.equal(isPastMisSquareOff("15:15", late), true);
+  });
+});
+
+describe("isPeakStuckAtEntry / repairStalePeaksFromYahooHistory", () => {
+  it("detects peak stuck at entry while LTP is +13%", () => {
+    assert.equal(
+      isPeakStuckAtEntry({
+        entryPrice: 1360.5,
+        peakPrice: 1360.5,
+        ltp: 1541,
+      }),
+      true
+    );
+    assert.equal(
+      isPeakStuckAtEntry({
+        entryPrice: 1360.5,
+        peakPrice: 1591,
+        ltp: 1541,
+      }),
+      false
+    );
+  });
+
+  it("repairs peak from Yahoo highs since entry (HCLTECH case)", async () => {
+    const { positions, repaired } = await repairStalePeaksFromYahooHistory(
+      [
+        {
+          id: "hcl",
+          symbol: "HCLTECH",
+          exchange: "NSE",
+          quantity: 10,
+          entryPrice: 1360.5,
+          ltp: 1541,
+          peakPrice: 1360.5,
+          ownerStrategyId: "s1",
+          state: "OPEN",
+          entryTime: "2026-02-01T00:00:00.000Z",
+        },
+      ],
+      async () => [
+        { date: new Date("2026-02-10"), high: 1500 },
+        { date: new Date("2026-03-01"), high: 1591 },
+        { date: new Date("2026-03-10"), high: 1560 },
+      ]
+    );
+    assert.equal(repaired, 1);
+    assert.equal(positions[0].peakPrice, 1591);
+    const sig = evaluatePositionRiskExit(positions[0], {
+      ...baseSettings,
+      autoTrailingStop: true,
+      trailingStopPercent: 2,
+      autoStopLoss: false,
+    });
+    assert.equal(sig?.reason, "trailing_stop");
   });
 });

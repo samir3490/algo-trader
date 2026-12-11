@@ -61,6 +61,11 @@ export function sanitizePaperTradingPayload(state: {
     if (p.signalStrategyNames?.length) {
       row.signalStrategyNames = p.signalStrategyNames.map((n) => String(n).trim()).filter(Boolean);
     }
+    // High-water mark for trailing stop — must persist or trail always sees peak=entry.
+    const peak = finiteNumber(p.peakPrice, 0);
+    if (peak > 0) {
+      row.peakPrice = Math.max(peak, row.ltp, row.entryPrice);
+    }
     return row;
   });
 

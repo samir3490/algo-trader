@@ -54,4 +54,27 @@ describe("sanitizePaperTradingPayload", () => {
     });
     assert.equal(out.balance, 0);
   });
+
+  it("persists peakPrice for trailing stops", () => {
+    const out = sanitizePaperTradingPayload({
+      balance: 1_000_000,
+      holdings: [],
+      positions: [
+        {
+          id: "p1",
+          symbol: "HCLTECH",
+          exchange: "NSE",
+          quantity: 10,
+          entryPrice: 1360.5,
+          ltp: 1541,
+          peakPrice: 1591,
+          ownerStrategyId: "s1",
+          state: "OPEN",
+          entryTime: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      trades: [],
+    });
+    assert.equal(out.positions[0].peakPrice, 1591);
+  });
 });
