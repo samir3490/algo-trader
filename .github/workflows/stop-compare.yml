@@ -1,0 +1,29 @@
+name: Stop-loss compare
+
+on:
+  workflow_dispatch:
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Replay last 30 days of paper buys
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::CRON_SECRET missing"
+            exit 1
+          fi
+          BASE="${APP_URL:-https://algo-trader-umber.vercel.app}"
+          SECRET="$(printf '%s' "$CRON_SECRET" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          HTTP=$(curl -sS -m 55 -w "%{http_code}" -o /tmp/stop.json \
+            -H "Authorization: Bearer ${SECRET}" \
+            "${BASE}/api/cron/stop-compare?days=30")
+          echo "HTTP ${HTTP}"
+          cat /tmp/stop.json
+          echo
+          if [ "$HTTP" != "200" ]; then
+            exit 1
+          fi
