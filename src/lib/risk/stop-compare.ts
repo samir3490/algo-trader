@@ -4,9 +4,22 @@ import { toYahooTicker } from "@/lib/market-data/yahoo";
 
 export interface StopCompareSummary {
   label: string;
-  pnl: number;
+  /** Stopped lots P&L + open lots mark-to-market. */
+  totalPnl: number;
+  /** Realized from stop fills only. */
+  realizedPnl: number;
+  /** Unrealized on lots that never hit this stop. */
+  unrealizedPnl: number;
   stopped: number;
-  markedToMarket: number;
+  open: number;
+  /** Open lots still underwater (LTP < entry). */
+  openUnderwater: number;
+  /** Open lots with 0% ≤ profit < 2%. */
+  openUp0to2: number;
+  /** Open lots with 2% ≤ profit < 5%. */
+  openUp2to5: number;
+  /** Open lots with profit ≥ 5%. */
+  openUp5plus: number;
 }
 
 export interface StopCompareReport {
@@ -119,7 +132,7 @@ function simulate(
   lot: Lot,
   bars: Bar[],
   stopPrice: (entryIdx: number) => number | null
-): { pnl: number; stopped: boolean } | null {
+): { pnl: number; stopped: boolean; pnlPct: number } | null {
   const entryIdx = bars.findIndex((b) => b.date >= lot.entryDate);
   if (entryIdx < 0) return null;
   const stop = stopPrice(entryIdx);
@@ -128,11 +141,15 @@ function simulate(
     const bar = bars[i];
     if (bar.low <= stop) {
       const fill = bar.open <= stop ? bar.open : stop;
-      return { pnl: (fill - lot.entry) * lot.qty, stopped: true };
+      const pnl = (fill - lot.entry) * lot.qty;
+      const pnlPct = ((fill - lot.entry) / lot.entry) * 100;
+      return { pnl, stopped: true, pnlPct };
     }
   }
   const last = bars[bars.length - 1];
-  return { pnl: (last.close - lot.entry) * lot.qty, stopped: false };
+  const pnl = (last.close - lot.entry) * lot.qty;
+  const pnlPct = ((last.close - lot.entry) / lot.entry) * 100;
+  return { pnl, stopped: false, pnlPct };
 }
 
 export async function compareStopsOnRecentBuys(
@@ -185,23 +202,44 @@ export async function compareStopsOnRecentBuys(
     ];
 
   const variants: StopCompareSummary[] = specs.map((spec) => {
-    let pnl = 0;
+    let realizedPnl = 0;
+    let unrealizedPnl = 0;
     let stopped = 0;
-    let marked = 0;
+    let open = 0;
+    let openUnderwater = 0;
+    let openUp0to2 = 0;
+    let openUp2to5 = 0;
+    let openUp5plus = 0;
+
     for (const lot of lots) {
       const bars = barsByKey.get(`${lot.exchange}:${lot.symbol}`);
       if (!bars) continue;
       const result = simulate(lot, bars, (idx) => spec.stop(lot, bars, idx));
       if (!result) continue;
-      pnl += result.pnl;
-      if (result.stopped) stopped += 1;
-      else marked += 1;
+      if (result.stopped) {
+        realizedPnl += result.pnl;
+        stopped += 1;
+      } else {
+        unrealizedPnl += result.pnl;
+        open += 1;
+        if (result.pnlPct < 0) openUnderwater += 1;
+        else if (result.pnlPct < 2) openUp0to2 += 1;
+        else if (result.pnlPct < 5) openUp2to5 += 1;
+        else openUp5plus += 1;
+      }
     }
+
     return {
       label: spec.label,
-      pnl: round2(pnl),
+      totalPnl: round2(realizedPnl + unrealizedPnl),
+      realizedPnl: round2(realizedPnl),
+      unrealizedPnl: round2(unrealizedPnl),
       stopped,
-      markedToMarket: marked,
+      open,
+      openUnderwater,
+      openUp0to2,
+      openUp2to5,
+      openUp5plus,
     };
   });
 
@@ -210,7 +248,7 @@ export async function compareStopsOnRecentBuys(
     buyLots: lots.length,
     symbols: keys.length,
     missingPrices: missing,
-    note: "Same buys from the last 30 days. Each lot is held until the daily low hits that stop, otherwise marked at the latest close. No trailing stop, no strategy sell, no brokerage. 2× ATR uses the 14-day average true range before entry; if history is short it falls back to 2%.",
+    note: "Same buys from the last 30 days. Stopped lots = realized at stop fill. Open lots = mark at latest daily close (buckets by unrealized %). No trailing stop, strategy sell, or brokerage.",
     variants,
   };
 }
