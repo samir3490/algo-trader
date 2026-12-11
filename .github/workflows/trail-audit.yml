@@ -1,0 +1,32 @@
+name: Trail stop audit
+
+on:
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Audit trailing stops (HCLTECH + open book)
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::CRON_SECRET missing"
+            exit 1
+          fi
+          BASE="${APP_URL:-https://algo-trader-umber.vercel.app}"
+          SECRET="$(printf '%s' "$CRON_SECRET" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          HTTP=$(curl -sS -m 55 -w "%{http_code}" -o /tmp/trail.json \
+            -H "Authorization: Bearer ${SECRET}" \
+            "${BASE}/api/cron/trail-audit?symbol=HCLTECH")
+          echo "HTTP ${HTTP}"
+          python3 - <<'PY'
+          import json
+          d=json.load(open("/tmp/trail.json"))
+          print(json.dumps(d, indent=2)[:12000])
+          PY
+          if [ "$HTTP" != "200" ]; then
+            exit 1
+          fi
