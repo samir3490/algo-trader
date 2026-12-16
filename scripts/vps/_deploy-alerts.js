@@ -12,6 +12,7 @@ if (!password) {
 const dir = __dirname;
 const files = [
   "run-strategy-cron.sh",
+  "run-dhan-renew.sh",
   "send-alert.sh",
   "install-contabo-cron.sh",
   "algo-cron.env.example",
@@ -28,9 +29,12 @@ rm -f /root/algo-cron/watchdog-premarket.sh
 bash /root/algo-cron/install-contabo-cron.sh
 echo '--- crontab ---'
 crontab -l
-echo '--- smoke ---'
+echo '--- smoke strategy ---'
 /root/algo-cron/run-strategy-cron.sh || true
 tail -n 2 /var/log/algo-strategy-cron.log
+echo '--- smoke dhan renew ---'
+/root/algo-cron/run-dhan-renew.sh || true
+tail -n 2 /var/log/algo-dhan-renew.log
 `;
 
 const conn = new Client();

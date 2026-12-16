@@ -97,35 +97,35 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  // Renew Dhan tokens even when the market is closed (weekend / after-hours hits).
+  let dhanRenew: { renewed: number; failed: number } | undefined;
+  if (isFirebaseAdminConfigured()) {
+    try {
+      const { renewAllDhanAccessTokens } = await import(
+        "@/lib/brokers/dhan/renew-tokens"
+      );
+      dhanRenew = await renewAllDhanAccessTokens(getAdminFirestore());
+    } catch (renewErr) {
+      console.error("Dhan token renew failed:", renewErr);
+    }
+  }
+
   if (!isMarketOpen()) {
     const ranAt = new Date().toISOString();
     const lastScans = await loadLastScanSummaries().catch(() => []);
     return NextResponse.json({
       ok: true,
       skipped: true,
-      reason: "Market closed (IST)",
+      reason: "Market closed (IST) — Dhan renew still attempted",
       ranAt,
       invokedBy: "cron",
       schedule: "Every 30 min, Mon–Fri 9:15–15:30 IST",
       lastScans,
+      dhanRenew,
     });
   }
 
   try {
-    // Renew Dhan access tokens before the scan so 24h SEBI expiry does not
-    // require a daily browser paste (RenewToken needs a still-valid token).
-    let dhanRenew: { renewed: number; failed: number } | undefined;
-    if (isFirebaseAdminConfigured()) {
-      try {
-        const { renewAllDhanAccessTokens } = await import(
-          "@/lib/brokers/dhan/renew-tokens"
-        );
-        dhanRenew = await renewAllDhanAccessTokens(getAdminFirestore());
-      } catch (renewErr) {
-        console.error("Dhan token renew before scan failed:", renewErr);
-      }
-    }
-
     const result = await runStrategiesForAllUsers({ invokedBy: "cron" });
     return NextResponse.json({ ...result, dhanRenew });
   } catch (error: unknown) {

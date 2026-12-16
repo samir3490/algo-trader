@@ -7,6 +7,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 ENV_FILE="/root/algo-cron.env"
 LOG_FILE="/var/log/algo-strategy-cron.log"
 RUNNER="/root/algo-cron/run-strategy-cron.sh"
+DHAN_RENEW="/root/algo-cron/run-dhan-renew.sh"
 ALERT="/root/algo-cron/send-alert.sh"
 
 mkdir -p /root/algo-cron
@@ -23,6 +24,7 @@ install_script() {
 }
 
 install_script "$DIR/run-strategy-cron.sh" "$RUNNER"
+install_script "$DIR/run-dhan-renew.sh" "$DHAN_RENEW"
 install_script "$DIR/send-alert.sh" "$ALERT"
 
 if [[ ! -f "$ENV_FILE" ]]; then
@@ -41,21 +43,30 @@ fi
 chmod 600 "$ENV_FILE"
 touch "$LOG_FILE"
 chmod 644 "$LOG_FILE"
+touch /var/log/algo-dhan-renew.log
+chmod 644 /var/log/algo-dhan-renew.log
 
-# Market hours only: every 30 min Mon–Fri 04–10 UTC ≈ NSE session
+# Market hours: every 30 min Mon–Fri 04–10 UTC ≈ NSE session
 CRON_SCAN="*/30 4-10 * * 1-5 /root/algo-cron/run-strategy-cron.sh"
+# Dhan token renew: twice daily EVERY day (incl. weekends) so 24h tokens stay alive.
+# 02:00 and 14:00 UTC ≈ 07:30 and 19:30 IST
+CRON_DHAN="0 2,14 * * * /root/algo-cron/run-dhan-renew.sh"
 
 TMP="$(mktemp)"
-# Drop strategy + legacy pre-market watchdog lines, then install market-hours only
-crontab -l 2>/dev/null | grep -v 'run-strategy-cron.sh' | grep -v 'watchdog-premarket.sh' >"$TMP" || true
+crontab -l 2>/dev/null \
+  | grep -v 'run-strategy-cron.sh' \
+  | grep -v 'run-dhan-renew.sh' \
+  | grep -v 'watchdog-premarket.sh' >"$TMP" || true
 echo "$CRON_SCAN" >>"$TMP"
+echo "$CRON_DHAN" >>"$TMP"
 crontab "$TMP"
 rm -f "$TMP"
 
 echo "Installed crontab:"
-crontab -l | grep -E 'run-strategy-cron|watchdog-premarket' || true
+crontab -l | grep -E 'run-strategy-cron|run-dhan-renew|watchdog-premarket' || true
 echo ""
-echo "Pre/post-market Contabo jobs are disabled (market-hours strategy scan only)."
-echo "Alerts: emails use Vercel EMAIL_USER / EMAIL_APP_PASSWORD / EMAIL_RECIPIENT"
+echo "Strategy scan: Mon–Fri market hours only."
+echo "Dhan renew: every day 02:00 + 14:00 UTC (keeps access token alive over weekends)."
 echo "Test scan:  /root/algo-cron/run-strategy-cron.sh && tail -n 3 $LOG_FILE"
+echo "Test renew: /root/algo-cron/run-dhan-renew.sh && tail -n 3 /var/log/algo-dhan-renew.log"
 echo "Test alert: /root/algo-cron/send-alert.sh 'Algo alert test' 'If you see this, email works.'"
