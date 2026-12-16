@@ -55,8 +55,9 @@ import {
   antiChurnSettingsPersistPatch,
   normalizeAppSettings,
   resolvePaperBuyNotional,
+  resolveMinBuySignals,
+  resolveLiveMinBuySignals,
   SIMPLE_PAPER_MAX_POSITIONS,
-  SIMPLE_PAPER_MIN_BUY_SIGNALS,
 } from "@/lib/settings/normalize-settings";
 import { isPaperRuleOn } from "@/lib/settings/paper-rules";
 import { isLiveRuleOn } from "@/lib/settings/live-rules";
@@ -1124,9 +1125,7 @@ export async function runStrategiesForUser(
     userSettings,
     "rulePreferStrongSectors"
   );
-  const minBuySignalCount = isPaperRuleOn(userSettings, "ruleMinBuySignals2")
-    ? SIMPLE_PAPER_MIN_BUY_SIGNALS
-    : 1;
+  const minBuySignalCount = resolveMinBuySignals(userSettings);
   if (preferStrongSectors && sectorBias == null) {
     writeSystemLog("WARN", "SectorBias", "sector_required_skip_buys", {
       summary: "Strong-sector rule on but sector data missing — skipping buys",
@@ -1464,12 +1463,7 @@ export async function runStrategiesForUser(
         liveAutomation.maxPositions ??
         userSettings.liveMaxPositions ??
         SIMPLE_PAPER_MAX_POSITIONS;
-      const liveMinBuySignals = isLiveRuleOn(
-        userSettings,
-        "liveRuleMinBuySignals3"
-      )
-        ? SIMPLE_PAPER_MIN_BUY_SIGNALS
-        : 1;
+      const liveMinBuySignals = resolveLiveMinBuySignals(userSettings);
       const livePreferStrong = isLiveRuleOn(
         userSettings,
         "liveRulePreferStrongSectors"

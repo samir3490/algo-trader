@@ -58,6 +58,53 @@ export function nowISTDateTimeString(now = new Date()): string {
   return now.toLocaleString("en-IN", IST_DATETIME_FORMAT);
 }
 
+/**
+ * Indian market timestamps are often stored without a zone. Treat naive
+ * `YYYY-MM-DD HH:mm[:ss]` / `YYYY-MM-DDTHH:mm[:ss]` as IST (+05:30).
+ * Leave values that already have Z or an offset untouched.
+ */
+export function assumeIstIfNaive(raw: string): string {
+  const s = String(raw || "").trim();
+  if (!s) return s;
+  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) return s;
+  const iso = s.match(
+    /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?(?:\.\d+)?$/
+  );
+  if (iso) {
+    const sec = iso[3] ?? "00";
+    return `${iso[1]}T${iso[2]}:${sec}+05:30`;
+  }
+  // "16 Dec 2026, 14:30:00" / "16 Dec 2026 14:30:00" (en-IN IST wall clock)
+  const enIn = s.match(
+    /^(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/i
+  );
+  if (enIn) {
+    const months: Record<string, string> = {
+      jan: "01",
+      feb: "02",
+      mar: "03",
+      apr: "04",
+      may: "05",
+      jun: "06",
+      jul: "07",
+      aug: "08",
+      sep: "09",
+      oct: "10",
+      nov: "11",
+      dec: "12",
+    };
+    const mm = months[enIn[2].toLowerCase()];
+    if (mm) {
+      const dd = enIn[1].padStart(2, "0");
+      const hh = enIn[4].padStart(2, "0");
+      const mi = enIn[5];
+      const ss = (enIn[6] ?? "00").padStart(2, "0");
+      return `${enIn[3]}-${mm}-${dd}T${hh}:${mi}:${ss}+05:30`;
+    }
+  }
+  return s;
+}
+
 /** Parse assorted timestamp strings to epoch ms (0 if unknown). */
 export function parseDateTimeMs(
   value: string | number | Date | null | undefined,
@@ -72,13 +119,15 @@ export function parseDateTimeMs(
   const str = String(value ?? "").trim();
   if (!str) return 0;
 
-  const parsed = Date.parse(str);
+  const parsed = Date.parse(assumeIstIfNaive(str));
   if (!Number.isNaN(parsed)) return parsed;
 
   if (fallbackDate) {
-    const combined = Date.parse(`${fallbackDate}T${str}`);
+    const combined = Date.parse(
+      assumeIstIfNaive(`${fallbackDate}T${str}`)
+    );
     if (!Number.isNaN(combined)) return combined;
-    const spaced = Date.parse(`${fallbackDate} ${str}`);
+    const spaced = Date.parse(assumeIstIfNaive(`${fallbackDate} ${str}`));
     if (!Number.isNaN(spaced)) return spaced;
   }
 
@@ -95,7 +144,7 @@ export function formatDateTimeIST(
 ): string {
   const ms = parseDateTimeMs(value, fallbackDate);
   if (ms > 0) {
-    return new Date(ms).toLocaleString("en-IN", IST_DATETIME_FORMAT);
+    return `${new Date(ms).toLocaleString("en-IN", IST_DATETIME_FORMAT)} IST`;
   }
 
   const str = String(value ?? "").trim();
@@ -133,12 +182,16 @@ export function formatDateTimeCompactIST(
       minute: "2-digit",
       hour12: false,
     });
-    return `${datePart} ${timePart}`;
+    return `${datePart} ${timePart} IST`;
   }
 
   const full = formatDateTimeIST(value, fallbackDate);
   if (full === "—") return full;
-  return full.replace(/:\d{2}(?=\s*$)/, "").replace(/,?\s*\d{4}/, "");
+  return full
+    .replace(/ IST$/, "")
+    .replace(/:\d{2}(?=\s*$)/, "")
+    .replace(/,?\s*\d{4}/, "")
+    .concat(" IST");
 }
 
 export function formatPercent(value: number): string {

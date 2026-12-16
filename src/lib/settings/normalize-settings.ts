@@ -6,16 +6,17 @@ import {
 import { isPaperRuleOn } from "./paper-rules";
 import { isLiveRuleOn } from "./live-rules";
 
-/** Simple paper loop defaults when the matching Rules are on. */
+/** Defaults used when baking former “numeric rule” toggles into editable fields. */
 export const SIMPLE_PAPER_MAX_POSITIONS = 10;
 export const SIMPLE_PAPER_ORDER_NOTIONAL = 100_000;
-/** Min distinct strategy BUY signals when the quality rule is on. */
+/** Legacy default when the old “require 3+ signals” toggle was on. */
 export const SIMPLE_PAPER_MIN_BUY_SIGNALS = 3;
 /** Rebuy cooldown when clear-locks is off (stops same-day stop-out → rebuy loops). */
 export const SIMPLE_PAPER_REBUY_COOLDOWN_MINUTES = 240;
 
 /**
- * Prefer fixed ₹ notional when "Fixed ₹1L buy size" rule is on.
+ * Prefer stored sizing mode — numeric “Fixed ₹1L” rule toggles are retired;
+ * edit paperOrderNotional / positionSizingMode on the Paper tab instead.
  */
 export function effectivePositionSizingMode(
   settings?: {
@@ -24,10 +25,7 @@ export function effectivePositionSizingMode(
     ruleFixedNotional1L?: boolean;
   }
 ): AppSettings["positionSizingMode"] {
-  if (settings?.ruleFixedNotional1L === false) {
-    return settings.positionSizingMode ?? "notional";
-  }
-  return "notional";
+  return settings?.positionSizingMode ?? "notional";
 }
 
 /** True when stored profile still has the old clear-locks + zero-cooldown combo. */
@@ -44,7 +42,10 @@ export function hasLegacyChurnDefaults(
   );
 }
 
-/** Align paper sizing / exits / locks based on Settings → Rules checkboxes. */
+/**
+ * Align settings: bake former numeric rule toggles into editable fields once,
+ * then stop overriding user numbers on every load.
+ */
 export function normalizeAppSettings(settings: AppSettings): AppSettings {
   const paperMaxOrderValue = Math.max(
     1000,
@@ -52,17 +53,10 @@ export function normalizeAppSettings(settings: AppSettings): AppSettings {
   );
 
   let paperMinOrderValue = settings.paperMinOrderValue ?? DEFAULT_PAPER_MIN_ORDER_VALUE;
-  if (isPaperRuleOn(settings, "ruleFixedNotional1L")) {
-    paperMinOrderValue = Math.min(
-      paperMaxOrderValue,
-      Math.max(1000, DEFAULT_PAPER_MIN_ORDER_VALUE)
-    );
-  } else {
-    paperMinOrderValue = Math.min(
-      paperMaxOrderValue,
-      Math.max(0, paperMinOrderValue)
-    );
-  }
+  paperMinOrderValue = Math.min(
+    paperMaxOrderValue,
+    Math.max(0, paperMinOrderValue)
+  );
 
   const next: AppSettings = {
     ...settings,
@@ -70,16 +64,17 @@ export function normalizeAppSettings(settings: AppSettings): AppSettings {
     paperMinOrderValue,
   };
 
-  if (isPaperRuleOn(settings, "ruleFixedNotional1L")) {
+  // --- One-shot: bake numeric rule toggles into editable fields, then retire toggles ---
+  if (settings.ruleFixedNotional1L === true) {
+    // Rule historically forced ₹1L notional on every scan.
     next.positionSizingMode = "notional";
     next.paperOrderNotional = SIMPLE_PAPER_ORDER_NOTIONAL;
+    next.ruleFixedNotional1L = false;
   }
 
-  if (isPaperRuleOn(settings, "ruleBasicExits2and5")) {
+  if (settings.ruleBasicExits2and5 === true) {
     next.autoStopLoss = true;
-    // autoTakeProfit = enable stage-2 trailing at +5% (not a hard +5% exit).
     next.autoTakeProfit = true;
-    // Hard stop −4% (wider than daily noise); trail still arms at +2% / +5%.
     next.stopLossPercent = 4;
     next.takeProfitPercent = 5;
     next.autoTrailingStop = true;
@@ -88,11 +83,64 @@ export function normalizeAppSettings(settings: AppSettings): AppSettings {
     next.maxHoldDays = 0;
     next.noProgressDays = 0;
     next.autoPauseEnabled = false;
+    next.ruleBasicExits2and5 = false;
   }
 
-  if (isPaperRuleOn(settings, "ruleMaxPositions25")) {
+  if (settings.ruleMaxPositions25 === true) {
     next.maxPositions = SIMPLE_PAPER_MAX_POSITIONS;
+    next.ruleMaxPositions25 = false;
   }
+
+  if (settings.ruleMinBuySignals2 === true) {
+    next.minBuySignals = SIMPLE_PAPER_MIN_BUY_SIGNALS;
+    next.ruleMinBuySignals2 = false;
+  } else if (!(Number(next.minBuySignals) > 0)) {
+    next.minBuySignals = Math.max(1, Number(settings.minBuySignals) || 1);
+  }
+
+  if (settings.liveRuleFixedOrderNotional === true) {
+    next.liveOrderNotional =
+      Number(settings.liveOrderNotional) > 0
+        ? Number(settings.liveOrderNotional)
+        : 5_000;
+    next.liveRuleFixedOrderNotional = false;
+  }
+
+  if (settings.liveRuleBasicExits2and5 === true) {
+    next.liveAutoStopLoss = true;
+    next.liveAutoTakeProfit = true;
+    next.liveStopLossPercent = 4;
+    next.liveTakeProfitPercent = 5;
+    next.liveAutoTrailingStop = true;
+    next.liveTrailingStopPercent = 2;
+    next.liveTrailingStopAfterTargetPercent = 2;
+    next.liveRuleBasicExits2and5 = false;
+  }
+
+  if (settings.liveRuleMaxPositions10 === true) {
+    next.liveMaxPositions = SIMPLE_PAPER_MAX_POSITIONS;
+    next.liveRuleMaxPositions10 = false;
+  }
+
+  if (settings.liveRuleMinBuySignals3 === true) {
+    next.liveMinBuySignals = SIMPLE_PAPER_MIN_BUY_SIGNALS;
+    next.liveRuleMinBuySignals3 = false;
+  } else if (!(Number(next.liveMinBuySignals) > 0)) {
+    next.liveMinBuySignals = Math.max(
+      1,
+      Number(settings.liveMinBuySignals) || 1
+    );
+  }
+
+  // Ensure retired toggles stay off even if Firestore still has true from older clients.
+  next.ruleFixedNotional1L = false;
+  next.ruleBasicExits2and5 = false;
+  next.ruleMaxPositions25 = false;
+  next.ruleMinBuySignals2 = false;
+  next.liveRuleFixedOrderNotional = false;
+  next.liveRuleBasicExits2and5 = false;
+  next.liveRuleMaxPositions10 = false;
+  next.liveRuleMinBuySignals3 = false;
 
   if (isPaperRuleOn(settings, "ruleStrategySellsOff")) {
     next.enableStrategySellSignals = false;
@@ -134,21 +182,12 @@ export function normalizeAppSettings(settings: AppSettings): AppSettings {
   next.notifyRiskExits = isPaperRuleOn(settings, "notifyRiskExits");
   next.notifyWeeklyShortlist = isPaperRuleOn(settings, "notifyWeeklyShortlist");
 
-  // Live rules (independent of paper) — size/exits for live auto path.
+  // Live rules (independent of paper).
   next.liveAutoTradingEnabled = isLiveRuleOn(next, "liveAutoTradingEnabled");
   next.liveRuleEnforceCapitalLimits = isLiveRuleOn(
     next,
     "liveRuleEnforceCapitalLimits"
   );
-  if (isLiveRuleOn(next, "liveRuleBasicExits2and5")) {
-    next.liveAutoStopLoss = true;
-    next.liveAutoTakeProfit = true;
-    next.liveStopLossPercent = 4;
-    next.liveTakeProfitPercent = 5;
-    next.liveAutoTrailingStop = true;
-    next.liveTrailingStopPercent = 2;
-    next.liveTrailingStopAfterTargetPercent = 2;
-  }
 
   // Trailing stop always on for paper + live (user-requested default).
   next.autoTrailingStop = true;
@@ -164,9 +203,6 @@ export function normalizeAppSettings(settings: AppSettings): AppSettings {
     next.liveTrailingStopAfterTargetPercent =
       next.liveTrailingStopPercent ?? next.trailingStopAfterTargetPercent;
   }
-  if (isLiveRuleOn(next, "liveRuleMaxPositions10")) {
-    next.liveMaxPositions = SIMPLE_PAPER_MAX_POSITIONS;
-  }
   if (isLiveRuleOn(next, "liveRuleStrategySellsOff")) {
     next.liveEnableStrategySellSignals = false;
   }
@@ -180,11 +216,20 @@ export function normalizeAppSettings(settings: AppSettings): AppSettings {
     next.liveMirrorPaperAutomation = false;
   }
 
+  if (!(Number(next.minBuySignals) > 0)) next.minBuySignals = 1;
+  if (!(Number(next.liveMinBuySignals) > 0)) next.liveMinBuySignals = 1;
+  if (!(Number(next.maxPositions) > 0)) next.maxPositions = SIMPLE_PAPER_MAX_POSITIONS;
+  if (!(Number(next.liveMaxPositions) > 0)) {
+    next.liveMaxPositions = SIMPLE_PAPER_MAX_POSITIONS;
+  }
+  if (!(Number(next.stopLossPercent) > 0)) next.stopLossPercent = 4;
+  if (!(Number(next.liveStopLossPercent) > 0)) next.liveStopLossPercent = 4;
+
   return next;
 }
 
 /**
- * Fields to merge back to Firestore after anti-churn / position-cap migration.
+ * Fields to merge back to Firestore after anti-churn / numeric-rule bake.
  * Returns null when nothing needs persisting.
  */
 export function antiChurnSettingsPersistPatch(
@@ -198,20 +243,59 @@ export function antiChurnSettingsPersistPatch(
     patch.noSameDayRebuyAfterSell = after.noSameDayRebuyAfterSell;
     patch.maxRoundTripsPerSymbolPerDay = after.maxRoundTripsPerSymbolPerDay;
   }
-  if (
-    isPaperRuleOn(after, "ruleMaxPositions25") &&
-    before.maxPositions !== after.maxPositions &&
-    after.maxPositions === SIMPLE_PAPER_MAX_POSITIONS
-  ) {
-    patch.maxPositions = SIMPLE_PAPER_MAX_POSITIONS;
+
+  const bakeKeys: (keyof AppSettings)[] = [
+    "ruleFixedNotional1L",
+    "ruleBasicExits2and5",
+    "ruleMaxPositions25",
+    "ruleMinBuySignals2",
+    "liveRuleFixedOrderNotional",
+    "liveRuleBasicExits2and5",
+    "liveRuleMaxPositions10",
+    "liveRuleMinBuySignals3",
+    "paperOrderNotional",
+    "stopLossPercent",
+    "takeProfitPercent",
+    "trailingStopPercent",
+    "trailingStopAfterTargetPercent",
+    "maxPositions",
+    "minBuySignals",
+    "liveOrderNotional",
+    "liveStopLossPercent",
+    "liveTakeProfitPercent",
+    "liveTrailingStopPercent",
+    "liveTrailingStopAfterTargetPercent",
+    "liveMaxPositions",
+    "liveMinBuySignals",
+  ];
+  for (const key of bakeKeys) {
+    if (before[key] !== after[key]) {
+      (patch as Record<string, unknown>)[key] = after[key];
+    }
   }
+
   return Object.keys(patch).length > 0 ? patch : null;
 }
 
-/** Resolve ₹ budget for a paper BUY under current rules. */
+/** Resolve ₹ budget for a paper BUY from editable settings (no rule override). */
 export function resolvePaperBuyNotional(settings: AppSettings): number {
-  if (isPaperRuleOn(settings, "ruleFixedNotional1L")) {
-    return SIMPLE_PAPER_ORDER_NOTIONAL;
-  }
-  return Math.max(1000, settings.paperOrderNotional || SIMPLE_PAPER_ORDER_NOTIONAL);
+  return Math.max(
+    1000,
+    settings.paperOrderNotional || SIMPLE_PAPER_ORDER_NOTIONAL
+  );
+}
+
+/** Min distinct strategy BUY signals required (editable; default 1). */
+export function resolveMinBuySignals(
+  settings: Pick<AppSettings, "minBuySignals">
+): number {
+  return Math.max(1, Math.floor(Number(settings.minBuySignals) || 1));
+}
+
+export function resolveLiveMinBuySignals(
+  settings: Pick<AppSettings, "liveMinBuySignals" | "minBuySignals">
+): number {
+  const n = Number(settings.liveMinBuySignals);
+  if (n > 0) return Math.max(1, Math.floor(n));
+  return resolveMinBuySignals(settings);
 }

@@ -383,12 +383,16 @@ export interface AppSettings {
    * Set to "dhan" after connecting Dhan in Settings.
    */
   activeLiveBroker?: "zerodha" | "dhan";
+  /** @deprecated Retired — use liveOrderNotional. Kept for Firestore compat. */
   liveRuleFixedOrderNotional: boolean;
+  /** @deprecated Retired — use liveStopLossPercent / trail fields. */
   liveRuleBasicExits2and5: boolean;
+  /** @deprecated Retired — use liveMaxPositions. */
   liveRuleMaxPositions10: boolean;
   liveRuleStrategySellsOff: boolean;
   liveRuleClearRebuyLocks: boolean;
   liveRulePreferStrongSectors: boolean;
+  /** @deprecated Retired — use liveMinBuySignals. */
   liveRuleMinBuySignals3: boolean;
   liveRuleAutoSeedUniverse: boolean;
   liveRuleEnforceCapitalLimits: boolean;
@@ -419,8 +423,8 @@ export interface AppSettings {
   /** Monthly live trading performance email (1st of month, previous month). Default on. */
   notifyLiveMonthlyPerformance: boolean;
   /**
-   * Settings → Rules checkboxes. When true (default), normalize/cron apply the
-   * corresponding simple paper-trading rule.
+   * Legacy Rules toggles (retired). Numeric knobs are editable fields instead.
+   * Normalize forces these false after a one-shot bake into the matching fields.
    */
   ruleFixedNotional1L: boolean;
   ruleBasicExits2and5: boolean;
@@ -428,9 +432,13 @@ export interface AppSettings {
   ruleStrategySellsOff: boolean;
   ruleClearRebuyLocks: boolean;
   rulePreferStrongSectors: boolean;
-  /** Require ≥3 strategy BUY signals on a symbol before paper entry (rule name kept for Firestore compat). */
+  /** @deprecated Retired — use minBuySignals. */
   ruleMinBuySignals2: boolean;
   ruleAutoSeedUniverse: boolean;
+  /** Min distinct strategy BUY signals required for a paper entry (default 1). */
+  minBuySignals: number;
+  /** Min distinct strategy BUY signals required for a live entry (default 1). */
+  liveMinBuySignals: number;
   /** Minutes before same symbol can be bought after a sell (default 4h). */
   rebuyCooldownMinutes: number;
   /** Max complete buy→sell cycles per symbol per day. */
@@ -520,9 +528,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   liveCapitalLimit: 50_000,
   liveAutoTradingEnabled: false,
   activeLiveBroker: "zerodha",
-  liveRuleFixedOrderNotional: true,
-  liveRuleBasicExits2and5: true,
-  liveRuleMaxPositions10: true,
+  liveRuleFixedOrderNotional: false,
+  liveRuleBasicExits2and5: false,
+  liveRuleMaxPositions10: false,
   liveRuleStrategySellsOff: true,
   liveRuleClearRebuyLocks: false,
   liveRulePreferStrongSectors: true,
@@ -537,7 +545,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   liveMirrorPaperAutomation: false,
   paperStartingBalance: 1000000,
   simulateBrokerage: false,
-  stopLossPercent: 2,
+  stopLossPercent: 4,
   takeProfitPercent: 5,
   autoStopLoss: true,
   autoTakeProfit: true,
@@ -551,14 +559,19 @@ export const DEFAULT_SETTINGS: AppSettings = {
   notifyPnl: false,
   notifyWeeklyShortlist: true,
   notifyLiveMonthlyPerformance: true,
-  ruleFixedNotional1L: true,
-  ruleBasicExits2and5: true,
-  ruleMaxPositions25: true,
+  ruleFixedNotional1L: false,
+  ruleBasicExits2and5: false,
+  ruleMaxPositions25: false,
   ruleStrategySellsOff: true,
   ruleClearRebuyLocks: false,
   rulePreferStrongSectors: true,
   ruleMinBuySignals2: false,
   ruleAutoSeedUniverse: true,
+  minBuySignals: 1,
+  liveMinBuySignals: 1,
+  liveStopLossPercent: 4,
+  liveTakeProfitPercent: 5,
+  liveMaxPositions: 10,
   rebuyCooldownMinutes: 240,
   maxRoundTripsPerSymbolPerDay: 1,
   noSameDayRebuyAfterSell: true,

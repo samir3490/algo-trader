@@ -36,16 +36,15 @@ describe("live rules parity / regression", () => {
     }
   });
 
-  it("defaults enable capital limits and quality gates", () => {
+  it("defaults enable capital limits; numeric knobs are fields not toggles", () => {
     assert.equal(isLiveRuleOn(DEFAULT_SETTINGS, "liveRuleEnforceCapitalLimits"), true);
-    assert.equal(isLiveRuleOn(DEFAULT_SETTINGS, "liveRuleMinBuySignals3"), false);
     assert.equal(isLiveRuleOn(DEFAULT_SETTINGS, "liveRulePreferStrongSectors"), true);
-    assert.equal(isLiveRuleOn(DEFAULT_SETTINGS, "liveRuleMaxPositions10"), true);
-    assert.equal(isLiveRuleOn(DEFAULT_SETTINGS, "liveRuleBasicExits2and5"), true);
-    assert.equal(isLiveRuleOn(DEFAULT_SETTINGS, "liveRuleFixedOrderNotional"), true);
+    const liveKeys = LIVE_RULE_CATALOG.map((r) => r.key as string);
+    assert.equal(liveKeys.includes("liveRuleBasicExits2and5"), false);
+    assert.equal(liveKeys.includes("liveRuleFixedOrderNotional"), false);
   });
 
-  it("normalize applies live exits independently of paper exits", () => {
+  it("normalize bakes live basic-exits toggle into live stop fields once", () => {
     const before = {
       ...DEFAULT_SETTINGS,
       ruleBasicExits2and5: false,
@@ -61,6 +60,7 @@ describe("live rules parity / regression", () => {
     assert.equal(after.liveStopLossPercent, 4);
     assert.equal(after.liveTakeProfitPercent, 5);
     assert.equal(after.liveMaxPositions, 10);
+    assert.equal(after.liveRuleBasicExits2and5, false);
     assert.equal(after.liveMirrorPaperAutomation, false);
   });
 

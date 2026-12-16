@@ -1,34 +1,36 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_SETTINGS } from "@/lib/firebase";
 import {
   isPaperRuleOn,
-  PAPER_RULE_CATALOG,
   paperRulesSnapshot,
+  PAPER_RULE_CATALOG,
 } from "./paper-rules";
 
-describe("paper-rules", () => {
-  it("lists all applied paper rules", () => {
-    assert.ok(PAPER_RULE_CATALOG.length >= 10);
-    assert.ok(PAPER_RULE_CATALOG.every((r) => r.label && r.description));
-  });
-
-  it("defaults missing flags from catalog", () => {
-    assert.equal(isPaperRuleOn({}, "rulePreferStrongSectors"), true);
-    assert.equal(isPaperRuleOn({}, "ruleMinBuySignals2"), false);
-    assert.equal(isPaperRuleOn({}, "ruleClearRebuyLocks"), false);
+describe("paper rules catalog", () => {
+  it("has no retired numeric toggles", () => {
+    const keys = PAPER_RULE_CATALOG.map((r) => r.key);
+    assert.equal(keys.includes("ruleStrategySellsOff" as never), true);
     assert.equal(
-      isPaperRuleOn({ rulePreferStrongSectors: false }, "rulePreferStrongSectors"),
+      keys.some((k) =>
+        [
+          "ruleFixedNotional1L",
+          "ruleBasicExits2and5",
+          "ruleMaxPositions25",
+          "ruleMinBuySignals2",
+        ].includes(k as string)
+      ),
       false
     );
   });
 
-  it("snapshots defaults from DEFAULT_SETTINGS", () => {
-    const snap = paperRulesSnapshot(DEFAULT_SETTINGS);
-    assert.equal(snap.ruleFixedNotional1L, true);
-    assert.equal(snap.rulePreferStrongSectors, true);
-    assert.equal(snap.ruleMinBuySignals2, false);
+  it("defaults clear-locks off and min-signal quality rules removed", () => {
+    assert.equal(isPaperRuleOn({}, "ruleClearRebuyLocks"), false);
+    assert.equal(isPaperRuleOn({}, "ruleStrategySellsOff"), true);
+  });
+
+  it("snapshots only boolean gates", () => {
+    const snap = paperRulesSnapshot({});
     assert.equal(snap.ruleClearRebuyLocks, false);
-    assert.equal(snap.ruleMaxPositions25, true);
+    assert.equal(snap.rulePreferStrongSectors, true);
   });
 });

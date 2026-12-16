@@ -1,5 +1,10 @@
 import type { OrderRecord, PaperTrade } from "@/lib/firebase";
-import { formatDateTimeIST, formatDateTimeCompactIST } from "@/lib/utils";
+import {
+  assumeIstIfNaive,
+  formatDateTimeIST,
+  formatDateTimeCompactIST,
+  parseDateTimeMs,
+} from "@/lib/utils";
 import { pickRicherReason } from "@/lib/portfolio/sector-bias";
 
 const IST = "Asia/Kolkata";
@@ -24,13 +29,15 @@ export function isStrategyTrade(t: PaperTrade): boolean {
 /** Stable sort key — newest first when sorted descending. */
 export function tradeExecutedAtMs(t: PaperTrade): number {
   if (t.executedAt) {
-    const ms = Date.parse(t.executedAt);
-    if (!Number.isNaN(ms)) return ms;
+    const ms = parseDateTimeMs(t.executedAt);
+    if (ms > 0) return ms;
   }
-  const date = t.date ?? "";
-  const time = t.time ?? "00:00:00";
-  const parsed = Date.parse(`${date}T${time}`);
-  if (!Number.isNaN(parsed)) return parsed;
+  const fromTime = parseDateTimeMs(t.time, t.date);
+  if (fromTime > 0) return fromTime;
+  if (t.date && t.time) {
+    const parsed = Date.parse(assumeIstIfNaive(`${t.date}T${t.time}`));
+    if (!Number.isNaN(parsed)) return parsed;
+  }
   const idMs = t.id?.match(/strat-(\d+)-/)?.[1] ?? t.id?.match(/^t(\d+)$/)?.[1];
   if (idMs) return Number(idMs);
   return 0;

@@ -94,15 +94,11 @@ interface AppSettings {
     weeklyShortlist: boolean;
     liveMonthlyPerformance: boolean;
   };
-  /** Checklist of paper rules — Settings → Rules. */
+  /** Checklist of paper rules — Settings → Rules (boolean gates only). */
   paperRules: {
-    fixedNotional1L: boolean;
-    basicExits2and5: boolean;
-    maxPositions25: boolean;
     strategySellsOff: boolean;
     clearRebuyLocks: boolean;
     preferStrongSectors: boolean;
-    minBuySignals2: boolean;
     autoSeedUniverse: boolean;
     regimeWeighting: boolean;
     entryConnectedExits: boolean;
@@ -110,16 +106,12 @@ interface AppSettings {
     emailDigest: boolean;
     riskExitEmails: boolean;
   };
-  /** Checklist of live rules — Settings → Live Rules (independent copy of paper). */
+  /** Checklist of live rules — Settings → Live Rules (boolean gates only). */
   liveRules: {
     autoTradingEnabled: boolean;
-    fixedOrderNotional: boolean;
-    basicExits2and5: boolean;
-    maxPositions10: boolean;
     strategySellsOff: boolean;
     clearRebuyLocks: boolean;
     preferStrongSectors: boolean;
-    minBuySignals3: boolean;
     autoSeedUniverse: boolean;
     enforceCapitalLimits: boolean;
     regimeWeighting: boolean;
@@ -134,6 +126,8 @@ interface AppSettings {
     autoStopLoss: boolean;
     autoTakeProfit: boolean;
     maxPositions: number;
+    /** Min distinct strategy BUY signals required to enter. */
+    minBuySignals: number;
     squareOffTime: string;
     rebuyCooldownMinutes: number;
     maxRoundTripsPerSymbolPerDay: number;
@@ -169,6 +163,7 @@ interface AppSettings {
     stopLossPercent: number;
     takeProfitPercent: number;
     maxPositions: number;
+    minBuySignals: number;
     enableStrategySellSignals: boolean;
     strategySellMinSignals: number;
     autoTrailingStop: boolean;
@@ -292,13 +287,9 @@ const defaultSettings: AppSettings = {
     liveMonthlyPerformance: true,
   },
   paperRules: {
-    fixedNotional1L: true,
-    basicExits2and5: true,
-    maxPositions25: true,
     strategySellsOff: true,
     clearRebuyLocks: false,
     preferStrongSectors: true,
-    minBuySignals2: true,
     autoSeedUniverse: true,
     regimeWeighting: true,
     entryConnectedExits: true,
@@ -308,13 +299,9 @@ const defaultSettings: AppSettings = {
   },
   liveRules: {
     autoTradingEnabled: false,
-    fixedOrderNotional: true,
-    basicExits2and5: true,
-    maxPositions10: true,
     strategySellsOff: true,
     clearRebuyLocks: false,
     preferStrongSectors: true,
-    minBuySignals3: true,
     autoSeedUniverse: true,
     enforceCapitalLimits: true,
     regimeWeighting: true,
@@ -324,11 +311,12 @@ const defaultSettings: AppSettings = {
     weeklyShortlistEmail: true,
   },
   riskManagement: {
-    stopLossPercent: 2,
+    stopLossPercent: 4,
     takeProfitPercent: 5,
     autoStopLoss: true,
     autoTakeProfit: true,
     maxPositions: 10,
+    minBuySignals: 1,
     squareOffTime: "15:15",
     rebuyCooldownMinutes: 240,
     maxRoundTripsPerSymbolPerDay: 1,
@@ -336,7 +324,7 @@ const defaultSettings: AppSettings = {
     minHoldMinutesBeforeSell: 0,
     enableStrategySellSignals: false,
     strategySellMinSignals: 2,
-    autoTrailingStop: false,
+    autoTrailingStop: true,
     trailingStopPercent: 2,
     trailingStopAfterTargetPercent: 2,
     maxHoldDays: 0,
@@ -359,12 +347,13 @@ const defaultSettings: AppSettings = {
     enableEntryConnectedExits: true,
     regimeAdxThreshold: 23,
     momentumRsiOverbought: 85,
-    stopLossPercent: 2,
+    stopLossPercent: 4,
     takeProfitPercent: 5,
     maxPositions: 10,
+    minBuySignals: 1,
     enableStrategySellSignals: false,
     strategySellMinSignals: 2,
-    autoTrailingStop: false,
+    autoTrailingStop: true,
     trailingStopPercent: 2,
     trailingStopAfterTargetPercent: 2,
     minHoldMinutesBeforeSell: 60,
@@ -414,13 +403,9 @@ function firestoreToLocal(fs: FirestoreAppSettings): AppSettings {
       liveMonthlyPerformance: fs.notifyLiveMonthlyPerformance !== false,
     },
     paperRules: {
-      fixedNotional1L: fs.ruleFixedNotional1L !== false,
-      basicExits2and5: fs.ruleBasicExits2and5 !== false,
-      maxPositions25: fs.ruleMaxPositions25 !== false,
       strategySellsOff: fs.ruleStrategySellsOff !== false,
       clearRebuyLocks: fs.ruleClearRebuyLocks === true,
       preferStrongSectors: fs.rulePreferStrongSectors !== false,
-      minBuySignals2: fs.ruleMinBuySignals2 !== false,
       autoSeedUniverse: fs.ruleAutoSeedUniverse !== false,
       regimeWeighting: fs.enableRegimeWeighting !== false,
       entryConnectedExits: fs.enableEntryConnectedExits !== false,
@@ -430,13 +415,9 @@ function firestoreToLocal(fs: FirestoreAppSettings): AppSettings {
     },
     liveRules: {
       autoTradingEnabled: fs.liveAutoTradingEnabled === true,
-      fixedOrderNotional: fs.liveRuleFixedOrderNotional !== false,
-      basicExits2and5: fs.liveRuleBasicExits2and5 !== false,
-      maxPositions10: fs.liveRuleMaxPositions10 !== false,
       strategySellsOff: fs.liveRuleStrategySellsOff !== false,
       clearRebuyLocks: fs.liveRuleClearRebuyLocks === true,
       preferStrongSectors: fs.liveRulePreferStrongSectors !== false,
-      minBuySignals3: fs.liveRuleMinBuySignals3 !== false,
       autoSeedUniverse: fs.liveRuleAutoSeedUniverse !== false,
       enforceCapitalLimits: fs.liveRuleEnforceCapitalLimits !== false,
       regimeWeighting: fs.liveRuleRegimeWeighting !== false,
@@ -446,11 +427,16 @@ function firestoreToLocal(fs: FirestoreAppSettings): AppSettings {
       weeklyShortlistEmail: fs.liveRuleNotifyWeeklyShortlist !== false,
     },
     riskManagement: {
-      stopLossPercent: fs.stopLossPercent,
+      stopLossPercent: fs.stopLossPercent ?? 4,
       takeProfitPercent: fs.takeProfitPercent,
       autoStopLoss: fs.autoStopLoss ?? true,
       autoTakeProfit: fs.autoTakeProfit !== false,
       maxPositions: fs.maxPositions,
+      minBuySignals: Math.max(
+        1,
+        Number(fs.minBuySignals) ||
+          (fs.ruleMinBuySignals2 === true ? 3 : 1)
+      ),
       squareOffTime: fs.squareOffTime,
       rebuyCooldownMinutes: fs.rebuyCooldownMinutes ?? 240,
       maxRoundTripsPerSymbolPerDay: fs.maxRoundTripsPerSymbolPerDay ?? 1,
@@ -487,9 +473,14 @@ function firestoreToLocal(fs: FirestoreAppSettings): AppSettings {
         fs.liveRegimeAdxThreshold ?? fs.regimeAdxThreshold ?? 23,
       momentumRsiOverbought:
         fs.liveMomentumRsiOverbought ?? fs.momentumRsiOverbought ?? 85,
-      stopLossPercent: fs.liveStopLossPercent ?? fs.stopLossPercent ?? 2,
+      stopLossPercent: fs.liveStopLossPercent ?? fs.stopLossPercent ?? 4,
       takeProfitPercent: fs.liveTakeProfitPercent ?? fs.takeProfitPercent ?? 5,
-      maxPositions: fs.liveMaxPositions ?? fs.maxPositions ?? 5,
+      maxPositions: fs.liveMaxPositions ?? fs.maxPositions ?? 10,
+      minBuySignals: Math.max(
+        1,
+        Number(fs.liveMinBuySignals) ||
+          (fs.liveRuleMinBuySignals3 === true ? 3 : 1)
+      ),
       enableStrategySellSignals:
         fs.liveEnableStrategySellSignals ?? fs.enableStrategySellSignals !== false,
       strategySellMinSignals:
@@ -564,14 +555,15 @@ function localToFirestore(s: AppSettings): Partial<FirestoreAppSettings> {
     liveMirrorPaperAutomation: s.liveTrading.mirrorPaperAutomation,
     activeLiveBroker: s.liveTrading.activeLiveBroker,
     liveAutoTradingEnabled: s.liveRules.autoTradingEnabled,
-    liveRuleFixedOrderNotional: s.liveRules.fixedOrderNotional,
-    liveRuleBasicExits2and5: s.liveRules.basicExits2and5,
-    liveRuleMaxPositions10: s.liveRules.maxPositions10,
+    liveRuleFixedOrderNotional: false,
+    liveRuleBasicExits2and5: false,
+    liveRuleMaxPositions10: false,
     liveRuleStrategySellsOff: s.liveRules.strategySellsOff,
     liveRuleClearRebuyLocks: s.liveRules.clearRebuyLocks,
     liveRulePreferStrongSectors: s.liveRules.preferStrongSectors,
-    liveRuleMinBuySignals3: s.liveRules.minBuySignals3,
+    liveRuleMinBuySignals3: false,
     liveRuleAutoSeedUniverse: s.liveRules.autoSeedUniverse,
+    liveMinBuySignals: s.liveTrading.minBuySignals,
     liveRuleEnforceCapitalLimits: s.liveRules.enforceCapitalLimits,
     liveRuleRegimeWeighting: s.liveRules.regimeWeighting,
     liveRuleEntryConnectedExits: s.liveRules.entryConnectedExits,
@@ -589,6 +581,7 @@ function localToFirestore(s: AppSettings): Partial<FirestoreAppSettings> {
     liveStopLossPercent: s.liveTrading.stopLossPercent,
     liveTakeProfitPercent: s.liveTrading.takeProfitPercent,
     liveMaxPositions: s.liveTrading.maxPositions,
+    minBuySignals: s.riskManagement.minBuySignals,
     liveEnableStrategySellSignals: s.liveTrading.enableStrategySellSignals,
     liveStrategySellMinSignals: s.liveTrading.strategySellMinSignals,
     liveAutoTrailingStop: s.liveTrading.autoTrailingStop,
@@ -604,13 +597,13 @@ function localToFirestore(s: AppSettings): Partial<FirestoreAppSettings> {
     notifyPnl: s.notifications.pnlAlerts,
     notifyWeeklyShortlist: s.paperRules.weeklyShortlistEmail,
     notifyLiveMonthlyPerformance: s.notifications.liveMonthlyPerformance,
-    ruleFixedNotional1L: s.paperRules.fixedNotional1L,
-    ruleBasicExits2and5: s.paperRules.basicExits2and5,
-    ruleMaxPositions25: s.paperRules.maxPositions25,
+    ruleFixedNotional1L: false,
+    ruleBasicExits2and5: false,
+    ruleMaxPositions25: false,
     ruleStrategySellsOff: s.paperRules.strategySellsOff,
     ruleClearRebuyLocks: s.paperRules.clearRebuyLocks,
     rulePreferStrongSectors: s.paperRules.preferStrongSectors,
-    ruleMinBuySignals2: s.paperRules.minBuySignals2,
+    ruleMinBuySignals2: false,
     ruleAutoSeedUniverse: s.paperRules.autoSeedUniverse,
   };
 }
@@ -1108,13 +1101,9 @@ function SettingsContent() {
     catalogKey: PaperRuleKey;
     localKey: keyof AppSettings["paperRules"];
   }[] = [
-    { catalogKey: "ruleFixedNotional1L", localKey: "fixedNotional1L" },
-    { catalogKey: "ruleBasicExits2and5", localKey: "basicExits2and5" },
-    { catalogKey: "ruleMaxPositions25", localKey: "maxPositions25" },
     { catalogKey: "ruleStrategySellsOff", localKey: "strategySellsOff" },
     { catalogKey: "ruleClearRebuyLocks", localKey: "clearRebuyLocks" },
     { catalogKey: "rulePreferStrongSectors", localKey: "preferStrongSectors" },
-    { catalogKey: "ruleMinBuySignals2", localKey: "minBuySignals2" },
     { catalogKey: "ruleAutoSeedUniverse", localKey: "autoSeedUniverse" },
     { catalogKey: "enableRegimeWeighting", localKey: "regimeWeighting" },
     { catalogKey: "enableEntryConnectedExits", localKey: "entryConnectedExits" },
@@ -1128,14 +1117,10 @@ function SettingsContent() {
     localKey: keyof AppSettings["liveRules"];
   }[] = [
     { catalogKey: "liveAutoTradingEnabled", localKey: "autoTradingEnabled" },
-    { catalogKey: "liveRuleFixedOrderNotional", localKey: "fixedOrderNotional" },
     { catalogKey: "liveRuleEnforceCapitalLimits", localKey: "enforceCapitalLimits" },
-    { catalogKey: "liveRuleBasicExits2and5", localKey: "basicExits2and5" },
-    { catalogKey: "liveRuleMaxPositions10", localKey: "maxPositions10" },
     { catalogKey: "liveRuleStrategySellsOff", localKey: "strategySellsOff" },
     { catalogKey: "liveRuleClearRebuyLocks", localKey: "clearRebuyLocks" },
     { catalogKey: "liveRulePreferStrongSectors", localKey: "preferStrongSectors" },
-    { catalogKey: "liveRuleMinBuySignals3", localKey: "minBuySignals3" },
     { catalogKey: "liveRuleAutoSeedUniverse", localKey: "autoSeedUniverse" },
     { catalogKey: "liveRuleRegimeWeighting", localKey: "regimeWeighting" },
     { catalogKey: "liveRuleEntryConnectedExits", localKey: "entryConnectedExits" },
@@ -1190,8 +1175,9 @@ function SettingsContent() {
 
           <div className="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3">
             <p className="text-xs text-sky-950 leading-relaxed">
-              Checked = rule is active on paper cron. Unchecked = use the matching
-              fields on the Paper Trading tab. Active now:{" "}
+              Boolean gates only. Order size, stop %, trail %, max positions, and
+              min buy signals are editable numbers on the{" "}
+              <strong>Paper Trading</strong> tab — not toggles. Active gates:{" "}
               <strong>
                 {
                   RULE_UI_KEYS.filter(
@@ -1205,9 +1191,7 @@ function SettingsContent() {
 
           {(
             [
-              "Sizing",
               "Exits",
-              "Portfolio",
               "Gates",
               "Ranking",
               "Universe",
@@ -1263,9 +1247,9 @@ function SettingsContent() {
           })}
 
           <p className="text-xs text-text-tertiary">
-            Tip: turn off one rule at a time, Save, then compare the next scan
-            email / fills. Live Rules are separate — changing these does not
-            affect live algo trading.
+            Tip: edit buy size, stop %, trail %, max positions, and min buy
+            signals on the Paper Trading tab. Live Rules are separate — changing
+            these does not affect live algo trading.
           </p>
         </section>
         </>
@@ -1299,7 +1283,8 @@ function SettingsContent() {
               </strong>
               . Server also requires{" "}
               <code className="rounded bg-emerald-100 px-1">ENABLE_LIVE_TRADING=true</code>
-              . Active rules:{" "}
+              . Order size, stop %, trail %, max positions, and min buy signals are
+              editable on the <strong>Live Trading</strong> tab. Active gates:{" "}
               <strong>
                 {
                   LIVE_RULE_UI_KEYS.filter(
@@ -1308,7 +1293,6 @@ function SettingsContent() {
                 }
                 /{LIVE_RULE_UI_KEYS.length}
               </strong>
-              {" "}(mirrors Paper Rules + live capital / master switch).
             </p>
           </div>
 
@@ -1317,7 +1301,6 @@ function SettingsContent() {
               "Master",
               "Sizing",
               "Exits",
-              "Portfolio",
               "Gates",
               "Ranking",
               "Universe",
@@ -2045,11 +2028,9 @@ function SettingsContent() {
                   }
                   className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
-                {settings.liveRules.basicExits2and5 && (
-                  <p className="text-xs text-emerald-800 mt-1">
-                    Live Rules → Basic exits is ON, so cron will keep this at −4% (trail still +2% / +5%). Turn that rule off to use a custom %.
-                  </p>
-                )}
+                <p className="text-xs text-text-tertiary mt-1">
+                  Hard stop from entry. Edit freely — no rule toggle overrides this.
+                </p>
               </div>
               <div>
                 <label className="block text-xs font-medium text-text-secondary mb-1.5">
@@ -2083,6 +2064,26 @@ function SettingsContent() {
                   }
                   className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                  Min buy signals
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={settings.liveTrading.minBuySignals}
+                  onChange={(e) =>
+                    updateSettings("liveTrading", {
+                      minBuySignals: Math.max(1, Number(e.target.value) || 1),
+                    })
+                  }
+                  className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                />
+                <p className="text-xs text-text-tertiary mt-1">
+                  Strategies that must agree before a live BUY.
+                </p>
               </div>
               <div>
                 <label className="block text-xs font-medium text-text-secondary mb-1.5">
@@ -2639,11 +2640,9 @@ function SettingsContent() {
               }
               className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
-            {settings.paperRules.basicExits2and5 && (
-              <p className="text-xs text-sky-800 mt-1">
-                Paper Rules → Basic exits is ON, so cron will keep this at −4% (and trail at +2% / +5%). Turn that rule off to use a custom %.
-              </p>
-            )}
+            <p className="text-xs text-text-tertiary mt-1">
+              Hard stop from entry. Edit freely — no rule toggle overrides this.
+            </p>
           </div>
 
           <div>
@@ -2679,6 +2678,27 @@ function SettingsContent() {
               }
               className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-text-secondary mb-1.5">
+              Min buy signals
+            </label>
+            <input
+              type="number"
+              min="1"
+              max="10"
+              value={settings.riskManagement.minBuySignals}
+              onChange={(e) =>
+                updateSettings("riskManagement", {
+                  minBuySignals: Math.max(1, Number(e.target.value) || 1),
+                })
+              }
+              className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+            />
+            <p className="text-xs text-text-tertiary mt-1">
+              How many strategies must agree before a paper BUY (1 = any single signal).
+            </p>
           </div>
 
           <div>

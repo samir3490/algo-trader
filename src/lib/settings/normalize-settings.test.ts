@@ -10,7 +10,7 @@ import {
 } from "./normalize-settings";
 
 describe("normalizeAppSettings", () => {
-  it("forces fixed 1L notional sizing when rule is on", () => {
+  it("bakes Fixed ₹1L rule into paperOrderNotional then retires the toggle", () => {
     const out = normalizeAppSettings({
       ...DEFAULT_SETTINGS,
       ruleFixedNotional1L: true,
@@ -20,9 +20,10 @@ describe("normalizeAppSettings", () => {
     });
     assert.equal(out.positionSizingMode, "notional");
     assert.equal(out.paperOrderNotional, SIMPLE_PAPER_ORDER_NOTIONAL);
+    assert.equal(out.ruleFixedNotional1L, false);
   });
 
-  it("honors custom notional when Fixed ₹1L rule is off", () => {
+  it("honors custom notional without a rule toggle", () => {
     const out = normalizeAppSettings({
       ...DEFAULT_SETTINGS,
       ruleFixedNotional1L: false,
@@ -35,10 +36,7 @@ describe("normalizeAppSettings", () => {
     assert.equal(out.paperOrderNotional, 50_000);
     assert.equal(out.paperMinOrderValue, 10_000);
     assert.equal(resolvePaperBuyNotional(out), 50_000);
-    assert.equal(
-      effectivePositionSizingMode(out),
-      "portfolio_pct"
-    );
+    assert.equal(effectivePositionSizingMode(out), "portfolio_pct");
   });
 
   it("defaults paper max per trade to 5 lakh when missing", () => {
@@ -49,11 +47,10 @@ describe("normalizeAppSettings", () => {
     assert.equal(out.paperMaxOrderValue, 500_000);
   });
 
-  it("enables basic 4% stop / dual trailing at +2% and +5% when rule is on", () => {
+  it("bakes basic exits rule into editable stop/trail fields then retires toggle", () => {
     const out = normalizeAppSettings({
       ...DEFAULT_SETTINGS,
       ruleBasicExits2and5: true,
-      // Clear-locks with a non-zero cooldown = intentional opt-in (not legacy churn).
       ruleClearRebuyLocks: true,
       rebuyCooldownMinutes: 240,
       noSameDayRebuyAfterSell: true,
@@ -77,6 +74,8 @@ describe("normalizeAppSettings", () => {
     assert.equal(out.noSameDayRebuyAfterSell, false);
     assert.equal(out.maxRoundTripsPerSymbolPerDay, 0);
     assert.equal(out.maxPositions, SIMPLE_PAPER_MAX_POSITIONS);
+    assert.equal(out.ruleBasicExits2and5, false);
+    assert.equal(out.ruleMaxPositions25, false);
   });
 
   it("migrates legacy clear-locks + zero cooldown to anti-churn gates", () => {
@@ -96,7 +95,7 @@ describe("normalizeAppSettings", () => {
     assert.equal(out.maxPositions, SIMPLE_PAPER_MAX_POSITIONS);
   });
 
-  it("preserves custom exits when basic-exits rule is off", () => {
+  it("preserves custom exits when former basic-exits toggle is already off", () => {
     const out = normalizeAppSettings({
       ...DEFAULT_SETTINGS,
       ruleBasicExits2and5: false,
@@ -111,6 +110,7 @@ describe("normalizeAppSettings", () => {
       rebuyCooldownMinutes: 120,
       noSameDayRebuyAfterSell: false,
       maxPositions: 8,
+      minBuySignals: 2,
     });
     assert.equal(out.autoStopLoss, false);
     assert.equal(out.stopLossPercent, 3);
@@ -119,13 +119,14 @@ describe("normalizeAppSettings", () => {
     assert.equal(out.rebuyCooldownMinutes, 120);
     assert.equal(out.noSameDayRebuyAfterSell, false);
     assert.equal(out.maxPositions, 8);
+    assert.equal(out.minBuySignals, 2);
   });
 
   it("exports effectivePositionSizingMode helper", () => {
     assert.equal(effectivePositionSizingMode({}), "notional");
     assert.equal(
       effectivePositionSizingMode({ positionSizingMode: "atr_risk" }),
-      "notional"
+      "atr_risk"
     );
   });
 });

@@ -34,6 +34,7 @@ import LiveAutoSwitch from "@/components/live-trading/live-auto-switch";
 import LiveTradesPanel from "@/components/live-trading/live-trades-panel";
 import LiveStrategyPerformancePanel from "@/components/live-trading/live-strategy-performance-panel";
 import {
+  assumeIstIfNaive,
   cn,
   formatCurrency,
   formatDateTimeIST,
@@ -122,15 +123,7 @@ interface KiteOrder {
 
 /** Kite sends IST datetimes without offset; pin +05:30 so the day label is correct. */
 function normalizeKiteTimestamp(raw: string): string {
-  const s = String(raw || "").trim();
-  if (!s) return "";
-  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) return s;
-  const m = s.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)/);
-  if (m) {
-    const time = m[2].length === 5 ? `${m[2]}:00` : m[2];
-    return `${m[1]}T${time}+05:30`;
-  }
-  return s;
+  return assumeIstIfNaive(String(raw || "").trim());
 }
 
 interface Holding {
