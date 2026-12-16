@@ -1450,7 +1450,7 @@ function SettingsContent() {
                     className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   />
                   <p className="mt-1 text-[10px] text-text-tertiary">
-                    Used when Live Rules → Fixed order size is on. Default ₹5,000.
+                    Per live algo BUY. Edit freely (default ₹5,000).
                   </p>
                 </div>
                 <div>
