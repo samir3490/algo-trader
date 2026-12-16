@@ -117,7 +117,8 @@ describe("normalizeAppSettings", () => {
     assert.equal(out.takeProfitPercent, 8);
     assert.equal(out.enableStrategySellSignals, true);
     assert.equal(out.rebuyCooldownMinutes, 120);
-    assert.equal(out.noSameDayRebuyAfterSell, false);
+    // Clear-locks off ⇒ same-day ban always on (single shared gate).
+    assert.equal(out.noSameDayRebuyAfterSell, true);
     assert.equal(out.maxPositions, 8);
     assert.equal(out.minBuySignals, 2);
   });

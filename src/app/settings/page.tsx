@@ -1207,12 +1207,16 @@ function SettingsContent() {
             <p className="text-xs text-sky-950 leading-relaxed">
               Boolean gates only. Order size, stop %, trail %, max positions, and
               min buy signals are editable numbers on the{" "}
-              <strong>Paper Trading</strong> tab — not toggles. Active gates:{" "}
+              <strong>Paper Trading</strong> tab — not toggles.{" "}
+              <strong>No same-day rebuy</strong> is shared with live (one control).
+              Active gates:{" "}
               <strong>
                 {
-                  RULE_UI_KEYS.filter(
-                    ({ localKey }) => settings.paperRules[localKey]
-                  ).length
+                  RULE_UI_KEYS.filter(({ catalogKey, localKey }) => {
+                    const def = PAPER_RULE_CATALOG.find((r) => r.key === catalogKey);
+                    const stored = settings.paperRules[localKey];
+                    return def?.invertUi ? !stored : stored;
+                  }).length
                 }
                 /{RULE_UI_KEYS.length}
               </strong>
@@ -1243,7 +1247,8 @@ function SettingsContent() {
                     const def = PAPER_RULE_CATALOG.find(
                       (r) => r.key === catalogKey
                     )!;
-                    const on = settings.paperRules[localKey];
+                    const stored = settings.paperRules[localKey];
+                    const on = def.invertUi ? !stored : stored;
                     return (
                       <div
                         key={catalogKey}
@@ -1262,7 +1267,10 @@ function SettingsContent() {
                             type="checkbox"
                             checked={on}
                             onChange={(e) =>
-                              togglePaperRule(localKey, e.target.checked)
+                              togglePaperRule(
+                                localKey,
+                                def.invertUi ? !e.target.checked : e.target.checked
+                              )
                             }
                             className="peer sr-only"
                           />
@@ -1278,8 +1286,8 @@ function SettingsContent() {
 
           <p className="text-xs text-text-tertiary">
             Tip: edit buy size, stop %, trail %, max positions, and min buy
-            signals on the Paper Trading tab. Live Rules are separate — changing
-            these does not affect live algo trading.
+            signals on the Paper Trading tab. Most Live Rules are separate;
+            <strong> No same-day rebuy</strong> is the shared paper+live exception.
           </p>
         </section>
         </>
@@ -1298,9 +1306,9 @@ function SettingsContent() {
                 Live trading rules
               </h2>
               <p className="text-xs text-text-secondary">
-                Full copy of Paper Rules with the same defaults — test on paper
-                first, then flip the matching live rule. Changes here never
-                affect paper. Save after changing.
+                Live-only gates (kill switch, capital limits, sells, ranking…).
+                Same-day rebuy is not listed here — it lives once under Paper
+                Rules and applies to paper + live. Save after changing.
               </p>
             </div>
           </div>
@@ -2107,10 +2115,13 @@ function SettingsContent() {
                 />
               </div>
               <p className="text-xs text-text-tertiary sm:col-span-2">
-                Rebuy cooldown / same-day ban / round-trips are shared — edit under{" "}
-                <span className="font-medium text-text-secondary">Paper Trading</span>
-                . Clear-locks gate lives on{" "}
-                <span className="font-medium text-text-secondary">Rules</span> only.
+                Rebuy gate is shared:{" "}
+                <span className="font-medium text-text-secondary">
+                  Rules → No same-day rebuy after sell
+                </span>{" "}
+                (one control for paper + live). Cooldown / round-trip minutes are
+                under{" "}
+                <span className="font-medium text-text-secondary">Paper Trading</span>.
               </p>
             </div>
           </section>
@@ -2626,7 +2637,11 @@ function SettingsContent() {
               className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
             <p className="text-xs text-text-tertiary mt-1">
-              Shared with live scans (default 240 = 4h). Leave Clear-locks off on Rules to enforce.
+              Shared paper + live (default 240 = 4h). Applied when{" "}
+              <span className="font-medium text-text-secondary">
+                Rules → No same-day rebuy
+              </span>{" "}
+              is on.
             </p>
           </div>
 
@@ -2650,32 +2665,8 @@ function SettingsContent() {
               className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
             <p className="text-xs text-text-tertiary mt-1">
-              Limits buy→sell cycles per symbol per day (stops SAIL-style whipsaw). Shared with live.
+              Shared paper + live. Applied when Rules → No same-day rebuy is on.
             </p>
-          </div>
-
-          <div className="flex items-center gap-3 sm:col-span-2">
-            <label className="relative inline-flex cursor-pointer items-center">
-              <input
-                type="checkbox"
-                checked={settings.riskManagement.noSameDayRebuyAfterSell}
-                onChange={(e) =>
-                  updateSettings("riskManagement", {
-                    noSameDayRebuyAfterSell: e.target.checked,
-                  })
-                }
-                className="peer sr-only"
-              />
-              <div className="h-5 w-9 rounded-full bg-bg-tertiary peer-checked:bg-accent peer-focus:ring-2 peer-focus:ring-accent/30 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all peer-checked:after:translate-x-full" />
-            </label>
-            <div>
-              <p className="text-sm font-medium text-text-primary">
-                No same-day rebuy after sell
-              </p>
-              <p className="text-xs text-text-tertiary">
-                Shared with live — after a symbol is sold once today, strategies cannot buy it again until tomorrow.
-              </p>
-            </div>
           </div>
 
           <div>

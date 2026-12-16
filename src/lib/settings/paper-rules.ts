@@ -23,6 +23,11 @@ export interface PaperRuleDefinition {
   description: string;
   /** Default when unset in Firestore. */
   defaultOn: boolean;
+  /**
+   * When true, Settings shows the inverse of the stored flag (e.g. stored
+   * clear-locks OFF displays as “No same-day rebuy” ON).
+   */
+  invertUi?: boolean;
 }
 
 export const PAPER_RULE_CATALOG: PaperRuleDefinition[] = [
@@ -37,10 +42,12 @@ export const PAPER_RULE_CATALOG: PaperRuleDefinition[] = [
   {
     key: "ruleClearRebuyLocks",
     category: "Gates",
-    label: "Clear rebuy / day locks each scan",
+    label: "No same-day rebuy after sell",
     description:
-      "Shared paper + live scan gate (Rules only — not repeated on Trading tabs). When on: zeros cooldown / same-day ban / round-trip caps and clears day-locks each scan. Leave off to enforce them (edit minutes under Paper Trading; default 4h + same-day ban).",
+      "One shared gate for paper + live (not repeated on Live Rules or Trading tabs). On (recommended): after a sell, block same-symbol rebuy until tomorrow and keep cooldown / round-trip caps — edit minutes on Paper Trading. Off: clear rebuy & day locks each scan so immediate rebuy is allowed.",
+    // Stored as ruleClearRebuyLocks (default off = enforce ban). UI inverts.
     defaultOn: false,
+    invertUi: true,
   },
   {
     key: "rulePreferStrongSectors",

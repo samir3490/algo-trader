@@ -154,21 +154,18 @@ export function normalizeAppSettings(settings: AppSettings): AppSettings {
   }
 
   if (isPaperRuleOn(next, "ruleClearRebuyLocks")) {
+    // Single shared gate off in UI ("No same-day rebuy") → allow immediate rebuy.
     next.rebuyCooldownMinutes = 0;
     next.noSameDayRebuyAfterSell = false;
     next.maxRoundTripsPerSymbolPerDay = 0;
   } else {
-    // Anti-churn gates: cooldown + same-day rebuy ban.
+    // Gate on in UI → always enforce same-day ban + cooldown (paper + live).
     if ((next.rebuyCooldownMinutes ?? 0) <= 0) {
       next.rebuyCooldownMinutes = SIMPLE_PAPER_REBUY_COOLDOWN_MINUTES;
     }
-    if (legacyChurnDefaults) {
-      next.noSameDayRebuyAfterSell = true;
-      if ((settings.maxRoundTripsPerSymbolPerDay ?? 0) <= 0) {
-        next.maxRoundTripsPerSymbolPerDay = 1;
-      }
-    } else if (settings.noSameDayRebuyAfterSell !== false) {
-      next.noSameDayRebuyAfterSell = true;
+    next.noSameDayRebuyAfterSell = true;
+    if (legacyChurnDefaults && (settings.maxRoundTripsPerSymbolPerDay ?? 0) <= 0) {
+      next.maxRoundTripsPerSymbolPerDay = 1;
     }
   }
 

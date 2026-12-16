@@ -23,9 +23,12 @@ describe("paper rules catalog", () => {
     );
   });
 
-  it("defaults clear-locks off and min-signal quality rules removed", () => {
+  it("defaults clear-locks off (UI: No same-day rebuy on) and has invertUi", () => {
     assert.equal(isPaperRuleOn({}, "ruleClearRebuyLocks"), false);
     assert.equal(isPaperRuleOn({}, "ruleStrategySellsOff"), true);
+    const clear = PAPER_RULE_CATALOG.find((r) => r.key === "ruleClearRebuyLocks");
+    assert.equal(clear?.invertUi, true);
+    assert.equal(clear?.label, "No same-day rebuy after sell");
   });
 
   it("snapshots only boolean gates", () => {
