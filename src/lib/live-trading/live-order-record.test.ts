@@ -76,7 +76,9 @@ describe("liveOrdersToPaperTrades P&L", () => {
       ])
     );
     const range = resolveTradeDateRange("all");
-    const totals = computeTradePeriodTotals(trades, range);
+    const totals = computeTradePeriodTotals(trades, range, {
+      unmatchedFallback: true,
+    });
     assert.equal(totals.realizedPnl, -500);
     assert.equal(totals.losses, 1);
     assert.equal(trades[0].netPnl, -500);

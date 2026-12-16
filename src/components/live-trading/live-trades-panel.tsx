@@ -105,8 +105,12 @@ export default function LiveTradesPanel({
     });
   }, [enrichedTrades, tradeDateRange, symbolQueryNorm]);
   const periodTotals = useMemo(
-    () => computeTradePeriodTotals(periodFilteredTrades, tradeDateRange),
-    [periodFilteredTrades, tradeDateRange]
+    () =>
+      // Pass the full list so buys before the window still form FIFO cost basis.
+      computeTradePeriodTotals(enrichedTrades, tradeDateRange, {
+        unmatchedFallback: true,
+      }),
+    [enrichedTrades, tradeDateRange]
   );
   const periodLabel = tradePeriodLabel(tradePeriod, tradeDateRange);
 

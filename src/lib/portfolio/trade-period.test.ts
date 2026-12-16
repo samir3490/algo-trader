@@ -116,6 +116,34 @@ describe("computeFifoRealizedPnlInRange", () => {
     });
     assert.equal(before.realizedPnl, 0);
   });
+
+  it("ignores unmatched sell leftovers unless unmatchedFallback is on", () => {
+    const orphan = [
+      trade({
+        id: "s",
+        symbol: "ORPH",
+        side: "SELL",
+        qty: 10,
+        price: 100,
+        executedAt: "2026-11-15T10:00:00+05:30",
+        netPnl: -50_000,
+        entryPrice: 200,
+      }),
+    ];
+    const strict = computeFifoRealizedPnlInRange(
+      orphan,
+      { fromKey: null, toKey: null },
+      { unmatchedFallback: false }
+    );
+    assert.equal(strict.realizedPnl, 0);
+
+    const live = computeFifoRealizedPnlInRange(
+      orphan,
+      { fromKey: null, toKey: null },
+      { unmatchedFallback: true }
+    );
+    assert.equal(live.realizedPnl, -50_000);
+  });
 });
 
 describe("attachFifoNetPnl", () => {
@@ -212,5 +240,49 @@ describe("computeTradePeriodTotals", () => {
     });
     assert.ok(totals.fees > 0);
     assert.equal(totals.feesEstimated, true);
+  });
+
+  it("uses book realized when the range covers every trade", () => {
+    const trades = [
+      trade({
+        id: "b",
+        symbol: "AAA",
+        side: "BUY",
+        qty: 10,
+        price: 100,
+        executedAt: "2026-11-12T10:00:00+05:30",
+      }),
+      trade({
+        id: "s",
+        symbol: "AAA",
+        side: "SELL",
+        qty: 10,
+        price: 90,
+        executedAt: "2026-11-14T10:00:00+05:30",
+      }),
+    ];
+    const full = computeTradePeriodTotals(
+      trades,
+      { fromKey: null, toKey: null },
+      { bookRealizedPnl: -64_117 }
+    );
+    assert.equal(full.realizedPnl, -64_117);
+
+    // Sub-range still uses FIFO for sells closed in that window only.
+    const week = computeTradePeriodTotals(
+      trades,
+      { fromKey: "2026-11-11", toKey: "2026-11-17" },
+      { bookRealizedPnl: -64_117 }
+    );
+    // Both trades fall in the week → still covers all → book wins.
+    assert.equal(week.realizedPnl, -64_117);
+
+    const buyOnlyMonth = computeTradePeriodTotals(
+      trades,
+      { fromKey: "2026-11-12", toKey: "2026-11-12" },
+      { bookRealizedPnl: -64_117 }
+    );
+    assert.equal(buyOnlyMonth.tradeCount, 1);
+    assert.equal(buyOnlyMonth.realizedPnl, 0);
   });
 });

@@ -242,8 +242,11 @@ export default function DashboardPage() {
   );
   const chartPeriodTotals = useMemo(() => {
     const range = resolveTradeDateRange(chartPeriod);
-    return computeTradePeriodTotals(normalizedTradesForPnl, range);
-  }, [normalizedTradesForPnl, chartPeriod]);
+    return computeTradePeriodTotals(normalizedTradesForPnl, range, {
+      bookRealizedPnl: realizedPnl,
+      unmatchedFallback: false,
+    });
+  }, [normalizedTradesForPnl, chartPeriod, realizedPnl]);
   const chartHasData = chartData.length > 1;
   const chartMin = chartHasData ? Math.min(...chartData.map((d) => d.value)) * 0.998 : 990000;
   const chartMax = chartHasData ? Math.max(...chartData.map((d) => d.value)) * 1.002 : 1010000;

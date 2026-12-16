@@ -1088,8 +1088,13 @@ export default function PaperTradingPage() {
     [enrichedTrades, tradeDateRange]
   );
   const periodTotals = useMemo(
-    () => computeTradePeriodTotals(normalizedTrades, tradeDateRange),
-    [normalizedTrades, tradeDateRange]
+    () =>
+      computeTradePeriodTotals(normalizedTrades, tradeDateRange, {
+        // Full-range views match the header book realized; subsets use FIFO.
+        bookRealizedPnl: pnlBreakdown.realizedPnl,
+        unmatchedFallback: false,
+      }),
+    [normalizedTrades, tradeDateRange, pnlBreakdown.realizedPnl]
   );
   const periodLabel = tradePeriodLabel(tradePeriod, tradeDateRange);
 
@@ -2055,6 +2060,10 @@ export default function PaperTradingPage() {
                 <p className="text-[11px] text-text-tertiary">
                   {periodTotals.wins}W / {periodTotals.losses}L
                   {periodTotals.winRate > 0 ? ` · ${periodTotals.winRate}%` : ""}
+                  {" · "}
+                  {periodFilteredTrades.length === normalizedTrades.length
+                    ? "matches header"
+                    : "FIFO in period"}
                 </p>
               </div>
               <div className="rounded-lg border border-border/60 bg-bg-secondary/40 px-3 py-2">

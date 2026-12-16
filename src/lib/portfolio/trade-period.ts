@@ -120,14 +120,26 @@ export function filterTradesByDateRange<T extends PaperTrade>(
   return trades.filter((t) => isTradeInDateRange(t, range));
 }
 
+export interface FifoRangeOptions {
+  /**
+   * When true, orphan / unmatched sell qty can use stored netPnl or entryPrice.
+   * Needed for live Kite day-book rows that lack prior BUYs. Keep false for paper
+   * so unmatched leftovers cannot invent extra losses.
+   */
+  unmatchedFallback?: boolean;
+}
+
 /**
  * FIFO realized P&L attributed to sells whose trade date falls in the range.
  * Buys before the window still form cost basis (correct period P&L).
+ * Default: matched lots only (same economics as computeFifoRealizedPnl).
  */
 export function computeFifoRealizedPnlInRange(
   trades: PaperTrade[],
-  range: TradeDateRange
+  range: TradeDateRange,
+  options?: FifoRangeOptions
 ): { realizedPnl: number; wins: number; losses: number } {
+  const allowFallback = options?.unmatchedFallback === true;
   const sorted = [...trades].sort(
     (a, b) => tradeExecutedAtMs(a) - tradeExecutedAtMs(b)
   );
@@ -164,29 +176,29 @@ export function computeFifoRealizedPnlInRange(
     }
     lots.set(key, list);
 
-    // Live sells often lack prior BUY rows (Kite day-book is today-only).
-    // Fall back to stored netPnl / entryPrice so realized totals still move.
-    if (matched <= 0) {
-      if (typeof t.netPnl === "number" && Number.isFinite(t.netPnl)) {
-        sellPnl = t.netPnl;
-        matched = Math.floor(t.qty);
-      } else if (
-        typeof t.entryPrice === "number" &&
-        t.entryPrice > 0 &&
-        t.price > 0
-      ) {
-        sellPnl = (t.price - t.entryPrice) * Math.floor(t.qty);
-        matched = Math.floor(t.qty);
-      }
-    } else if (rem > 0) {
-      // Partial match — attribute leftover with entryPrice/netPnl if present.
-      if (
-        typeof t.entryPrice === "number" &&
-        t.entryPrice > 0 &&
-        t.price > 0
-      ) {
-        sellPnl += (t.price - t.entryPrice) * rem;
-        matched += rem;
+    // Live-only: day-book sells without BUY history in the feed.
+    if (allowFallback) {
+      if (matched <= 0) {
+        if (typeof t.netPnl === "number" && Number.isFinite(t.netPnl)) {
+          sellPnl = t.netPnl;
+          matched = Math.floor(t.qty);
+        } else if (
+          typeof t.entryPrice === "number" &&
+          t.entryPrice > 0 &&
+          t.price > 0
+        ) {
+          sellPnl = (t.price - t.entryPrice) * Math.floor(t.qty);
+          matched = Math.floor(t.qty);
+        }
+      } else if (rem > 0) {
+        if (
+          typeof t.entryPrice === "number" &&
+          t.entryPrice > 0 &&
+          t.price > 0
+        ) {
+          sellPnl += (t.price - t.entryPrice) * rem;
+          matched += rem;
+        }
       }
     }
 
@@ -298,9 +310,18 @@ export function attachFifoNetPnl<T extends PaperTrade>(trades: T[]): T[] {
   });
 }
 
+export interface TradePeriodTotalsOptions extends FifoRangeOptions {
+  /**
+   * Cash-book realized (cash − start + invested). When the range covers the
+   * full trade list, this replaces FIFO so Trade History matches the header.
+   */
+  bookRealizedPnl?: number;
+}
+
 export function computeTradePeriodTotals(
   trades: PaperTrade[],
-  range: TradeDateRange
+  range: TradeDateRange,
+  options?: TradePeriodTotalsOptions
 ): TradePeriodTotals {
   const inRange = filterTradesByDateRange(trades, range);
   let buyCount = 0;
@@ -324,10 +345,22 @@ export function computeTradePeriodTotals(
     }
   }
 
-  const { realizedPnl, wins, losses } = computeFifoRealizedPnlInRange(
-    trades,
-    range
-  );
+  // Always walk the full list so buys before the window still form cost basis.
+  const { realizedPnl: fifoRealized, wins, losses } =
+    computeFifoRealizedPnlInRange(trades, range, {
+      unmatchedFallback: options?.unmatchedFallback,
+    });
+
+  // Full-history filters (All, or Year/Custom that still include every fill)
+  // must match the account header — not a divergent FIFO sum.
+  const coversAllTrades =
+    trades.length > 0 && inRange.length === trades.length;
+  const book = options?.bookRealizedPnl;
+  const realizedPnl =
+    coversAllTrades && typeof book === "number" && Number.isFinite(book)
+      ? round2(book)
+      : fifoRealized;
+
   const closed = wins + losses;
   return {
     tradeCount: inRange.length,

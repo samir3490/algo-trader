@@ -82,7 +82,10 @@ export default function UnifiedPnlPanel() {
           starting
         );
         const range = resolveTradeDateRange(period);
-        const totals = computeTradePeriodTotals(trades, range);
+        const totals = computeTradePeriodTotals(trades, range, {
+          bookRealizedPnl: breakdown.realizedPnl,
+          unmatchedFallback: false,
+        });
         setPaper({
           realized: breakdown.realizedPnl,
           unrealized: breakdown.unrealizedPnl,
@@ -93,7 +96,9 @@ export default function UnifiedPnlPanel() {
         });
 
         const liveTrades = liveBundle.trades;
-        const liveTotals = computeTradePeriodTotals(liveTrades, range);
+        const liveTotals = computeTradePeriodTotals(liveTrades, range, {
+          unmatchedFallback: true,
+        });
         const liveHoldings = reconstructOpenHoldings(liveTrades);
         const liveInvested = liveHoldings.reduce(
           (s, h) => s + h.qty * h.avgPrice,
