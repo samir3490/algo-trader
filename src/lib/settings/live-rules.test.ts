@@ -18,9 +18,15 @@ describe("live rules parity / regression", () => {
     assert.equal(isLiveRuleOn(DEFAULT_SETTINGS, "liveAutoTradingEnabled"), false);
   });
 
-  it("copies every paper rule with the same defaultOn", () => {
+  it("copies mirrored paper rules with the same defaultOn (clear-rebuy is Rules-only)", () => {
+    assert.equal(PAPER_TO_LIVE_RULE.ruleClearRebuyLocks, undefined);
+    assert.equal(
+      LIVE_RULE_CATALOG.some((r) => r.key === ("liveRuleClearRebuyLocks" as never)),
+      false
+    );
     for (const paper of PAPER_RULE_CATALOG) {
       const liveKey = PAPER_TO_LIVE_RULE[paper.key];
+      if (!liveKey) continue;
       const live = LIVE_RULE_CATALOG.find((r) => r.key === liveKey);
       assert.ok(live, `missing live rule for ${paper.key}`);
       assert.equal(

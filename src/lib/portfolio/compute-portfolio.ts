@@ -157,9 +157,13 @@ export interface PnlBreakdown {
  * truncated trade list. FIFO on capped history understates old realized P&L and
  * used to "repair" cash incorrectly when the history limit grew.
  *
- * Identity (always):
+ * Identity (default):
  *   realized ≈ cash − startingBalance + invested
  *   allTime  = cash + markToMarket(holdings) − startingBalance
+ *
+ * Soft uplift: when FIFO history proves *more* locked-in profit than cash
+ * implies, cash was understated — lift realized and repair cash upward only.
+ * Never repair downward from truncated FIFO (that would erase older wins).
  */
 export function computePnlBreakdown(
   trades: PaperTrade[],
@@ -178,9 +182,10 @@ export function computePnlBreakdown(
   const storedCash = round2(balance ?? 0);
   const fifoRealized = computeFifoRealizedPnl(trades);
   const reconstruct = options?.reconstructCashFromTrades === true;
+  const identityRealized = round2(storedCash - startingBalance + invested);
 
   let cash = storedCash;
-  let realizedPnl = round2(storedCash - startingBalance + invested);
+  let realizedPnl = identityRealized;
   let cashRepaired = false;
 
   if (reconstruct) {
@@ -188,6 +193,14 @@ export function computePnlBreakdown(
     cashRepaired = Math.abs(storedCash - honestCash) >= 1;
     cash = honestCash;
     realizedPnl = fifoRealized;
+  } else if (fifoRealized > identityRealized + 0.5) {
+    // History shows more realized than the cash book — prefer FIFO and fix cash up.
+    realizedPnl = fifoRealized;
+    const honestCash = deriveHonestCash(startingBalance, invested, fifoRealized);
+    if (honestCash > storedCash + 0.5) {
+      cash = honestCash;
+      cashRepaired = true;
+    }
   }
 
   const portfolio = computePortfolio(holdings, cash);

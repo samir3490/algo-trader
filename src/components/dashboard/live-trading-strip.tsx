@@ -5,13 +5,15 @@ import Link from "next/link";
 import { IndianRupee, Wallet, TrendingUp, TrendingDown, Loader2 } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
-import { getSettings } from "@/lib/firebase";
+import { getLiveOrders, getSettings } from "@/lib/firebase";
+import { liveOrdersToPaperTrades } from "@/lib/live-trading/live-order-record";
+import { attachFifoNetPnl } from "@/lib/portfolio/trade-period";
 
 interface LiveSnapshot {
   available: number;
   used: number;
   net: number;
-  dayPnl: number;
+  realizedPnl: number;
   openQty: number;
   connected: boolean;
   autoOn: boolean;
@@ -24,7 +26,7 @@ const EMPTY: LiveSnapshot = {
   available: 0,
   used: 0,
   net: 0,
-  dayPnl: 0,
+  realizedPnl: 0,
   openQty: 0,
   connected: false,
   autoOn: false,
@@ -32,7 +34,7 @@ const EMPTY: LiveSnapshot = {
   orderNotional: 5_000,
 };
 
-/** Compact live Zerodha numbers — separate from paper KPIs on the dashboard. */
+/** Compact live Zerodha numbers — same KPI labels as the paper strip. */
 export default function LiveTradingDashboardStrip() {
   const { user } = useAuth();
   const [snap, setSnap] = useState<LiveSnapshot>(EMPTY);
@@ -45,14 +47,22 @@ export default function LiveTradingDashboardStrip() {
     async function load() {
       setLoading(true);
       try {
-        const [settings, accountsRes] = await Promise.all([
+        const [settings, accountsRes, liveOrders] = await Promise.all([
           getSettings(),
           fetch("/api/zerodha/accounts"),
+          getLiveOrders(2000).catch(() => []),
         ]);
         const accountsJson = await accountsRes.json().catch(() => ({}));
         const accounts: { kiteUserId: string; connected?: boolean }[] =
           accountsJson.accounts || [];
         const connected = accounts.find((a) => a.connected !== false) || accounts[0];
+
+        const withPnl = attachFifoNetPnl(liveOrdersToPaperTrades(liveOrders));
+        const realizedPnl = withPnl.reduce(
+          (sum, t) =>
+            t.side === "SELL" && typeof t.netPnl === "number" ? sum + t.netPnl : sum,
+          0
+        );
 
         const base: LiveSnapshot = {
           ...EMPTY,
@@ -61,6 +71,7 @@ export default function LiveTradingDashboardStrip() {
           orderNotional: settings.liveOrderNotional ?? 5_000,
           accountId: connected?.kiteUserId,
           connected: Boolean(connected?.kiteUserId),
+          realizedPnl,
         };
 
         if (!connected?.kiteUserId) {
@@ -84,15 +95,11 @@ export default function LiveTradingDashboardStrip() {
         const netList: {
           quantity?: number;
           qty?: number;
-          pnl?: number;
-          m2m?: number;
         }[] = kitePositions.net || kitePositions.day || [];
-        let dayPnl = 0;
         let openQty = 0;
         for (const p of netList) {
           const q = Number(p.quantity ?? p.qty ?? 0);
           if (q !== 0) openQty += 1;
-          dayPnl += Number(p.pnl ?? p.m2m ?? 0);
         }
 
         if (!cancelled) {
@@ -101,7 +108,6 @@ export default function LiveTradingDashboardStrip() {
             available,
             used,
             net,
-            dayPnl,
             openQty,
             connected: marginsRes.ok,
           });
@@ -160,7 +166,7 @@ export default function LiveTradingDashboardStrip() {
             <Link href="/settings?tab=live" className="text-emerald-800 font-medium hover:underline">
               Settings → Live
             </Link>{" "}
-            to see live cash, margins, and day P&amp;L here.
+            to see live cash, margins, and realized P&amp;L here.
           </p>
           <p className="text-xs text-text-tertiary mt-1">
             Algo caps: ₹{snap.orderNotional.toLocaleString("en-IN")} / trade · ₹
@@ -202,9 +208,9 @@ export default function LiveTradingDashboardStrip() {
 
           <div className="rounded-lg border border-emerald-200 bg-white/80 p-4">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-sm text-text-secondary">Day P&amp;L</span>
+              <span className="text-sm text-text-secondary">Realized P&amp;L</span>
               <div className="rounded-lg bg-emerald-100 p-1.5">
-                {snap.dayPnl >= 0 ? (
+                {snap.realizedPnl >= 0 ? (
                   <TrendingUp className="h-4 w-4 text-profit" />
                 ) : (
                   <TrendingDown className="h-4 w-4 text-loss" />
@@ -214,14 +220,14 @@ export default function LiveTradingDashboardStrip() {
             <p
               className={cn(
                 "text-xl font-bold tabular-nums break-words",
-                snap.dayPnl >= 0 ? "text-profit" : "text-loss"
+                snap.realizedPnl >= 0 ? "text-profit" : "text-loss"
               )}
             >
-              {formatCurrency(snap.dayPnl)}
+              {formatCurrency(snap.realizedPnl)}
             </p>
             <p className="text-xs text-text-tertiary mt-1">
-              Cap ₹{snap.capitalLimit.toLocaleString("en-IN")} · order ₹
-              {snap.orderNotional.toLocaleString("en-IN")}
+              Closed LIVE fills (FIFO) · cap ₹
+              {snap.capitalLimit.toLocaleString("en-IN")}
             </p>
           </div>
         </div>

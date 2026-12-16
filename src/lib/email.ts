@@ -370,11 +370,11 @@ export async function sendDailyPnlEmail(report: DailyPnlEmailReport) {
             value: `₹${report.portfolioValue.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`,
           },
           {
-            label: "Cash remaining",
+            label: "Cash available",
             value: `₹${report.cashBalance.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`,
           },
           {
-            label: "Invested (cost)",
+            label: "Margin used (cost)",
             value: `₹${report.invested.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`,
           },
           {

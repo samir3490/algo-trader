@@ -8,7 +8,6 @@ import { PAPER_RULE_CATALOG, type PaperRuleKey } from "./paper-rules";
 export type LiveRuleKey =
   | "liveAutoTradingEnabled"
   | "liveRuleStrategySellsOff"
-  | "liveRuleClearRebuyLocks"
   | "liveRulePreferStrongSectors"
   | "liveRuleAutoSeedUniverse"
   | "liveRuleRegimeWeighting"
@@ -28,10 +27,12 @@ export interface LiveRuleDefinition {
   paperKey?: PaperRuleKey;
 }
 
-/** Paper rule → live rule key (same defaultOn as paper catalog). */
-export const PAPER_TO_LIVE_RULE: Record<PaperRuleKey, LiveRuleKey> = {
+/**
+ * Paper rule → live rule key (same defaultOn as paper catalog).
+ * Clear-rebuy is paper-Rules-only (shared scan gate) — intentionally omitted.
+ */
+export const PAPER_TO_LIVE_RULE: Partial<Record<PaperRuleKey, LiveRuleKey>> = {
   ruleStrategySellsOff: "liveRuleStrategySellsOff",
-  ruleClearRebuyLocks: "liveRuleClearRebuyLocks",
   rulePreferStrongSectors: "liveRulePreferStrongSectors",
   ruleAutoSeedUniverse: "liveRuleAutoSeedUniverse",
   enableRegimeWeighting: "liveRuleRegimeWeighting",
@@ -70,15 +71,6 @@ export const LIVE_RULE_CATALOG: LiveRuleDefinition[] = [
       "When on, live exits only via stop/trailing — not strategy SELL signals. Turn off to allow strategy sells. Only on/off for this (no duplicate on the Live Trading tab).",
     defaultOn: paperDefault("ruleStrategySellsOff"),
     paperKey: "ruleStrategySellsOff",
-  },
-  {
-    key: "liveRuleClearRebuyLocks",
-    category: "Gates",
-    label: "Clear rebuy / day locks each scan",
-    description:
-      "Leave off to enforce rebuy cooldown / same-day ban (recommended, same as paper). On = allow immediate rebuy after stops.",
-    defaultOn: paperDefault("ruleClearRebuyLocks"),
-    paperKey: "ruleClearRebuyLocks",
   },
   {
     key: "liveRulePreferStrongSectors",

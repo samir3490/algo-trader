@@ -39,7 +39,7 @@ export const PAPER_RULE_CATALOG: PaperRuleDefinition[] = [
     category: "Gates",
     label: "Clear rebuy / day locks each scan",
     description:
-      "Zeros rebuy cooldown, same-day rebuy ban, and round-trip caps, and clears day-locks at the start of every scan so fills are not blocked. Leave off to enforce cooldown (default 4h) and same-day rebuy ban (recommended).",
+      "Shared paper + live scan gate (Rules only — not repeated on Trading tabs). When on: zeros cooldown / same-day ban / round-trip caps and clears day-locks each scan. Leave off to enforce them (edit minutes under Paper Trading; default 4h + same-day ban).",
     defaultOn: false,
   },
   {

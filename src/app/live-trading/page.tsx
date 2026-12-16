@@ -1219,10 +1219,10 @@ function LiveTradingContent() {
           </div>
         )}
 
-        {/* Same 4-card primary strip as Paper: cash / invested / unrealized / realized */}
+        {/* Same primary KPIs as Paper / Dashboard: cash / margin used / unrealized / realized */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <StatCard
-            label="Available cash"
+            label="Cash available"
             primary={formatCurrency(selectedFunds?.available ?? 0)}
             hint={connected ? selectedAccountId || "Zerodha" : "Connect account"}
             icon={IndianRupee}
@@ -1230,9 +1230,9 @@ function LiveTradingContent() {
             className="border-emerald-200 bg-white"
           />
           <StatCard
-            label="Invested"
-            primary={formatCurrency(holdingsTotals.invested)}
-            hint={`Margin used ${formatCurrency(selectedFunds?.used ?? 0)}`}
+            label="Margin used"
+            primary={formatCurrency(selectedFunds?.used ?? 0)}
+            hint={`Holdings cost ${formatCurrency(holdingsTotals.invested)}`}
             icon={Wallet}
             colorClass="text-text-primary"
             className="border-emerald-200 bg-white"

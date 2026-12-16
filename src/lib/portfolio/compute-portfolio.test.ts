@@ -265,6 +265,39 @@ describe("computePnlBreakdown", () => {
     assert.equal(legacy.portfolio.balance, 985_100);
     assert.equal(legacy.cashRepaired, true);
   });
+
+  it("lifts realized and repairs cash upward when FIFO proves cash was understated", () => {
+    const trades: PaperTrade[] = [
+      {
+        id: "b1",
+        time: "x",
+        date: "2026-10-01",
+        executedAt: "2026-10-01T04:00:00.000Z",
+        symbol: "TCS",
+        exchange: "NSE",
+        side: "BUY",
+        qty: 10,
+        price: 1000,
+      },
+      {
+        id: "s1",
+        time: "y",
+        date: "2026-10-02",
+        executedAt: "2026-10-02T04:00:00.000Z",
+        symbol: "TCS",
+        exchange: "NSE",
+        side: "SELL",
+        qty: 10,
+        price: 12_000, // +1,10,000 on the lot
+        netPnl: 110_000,
+      },
+    ];
+    // Understated cash: identity = 900k - 1M + 0 = -100k, but FIFO = +110k.
+    const understated = computePnlBreakdown(trades, [], 900_000, 1_000_000);
+    assert.equal(understated.realizedPnl, 110_000);
+    assert.equal(understated.cashRepaired, true);
+    assert.equal(understated.portfolio.balance, 1_110_000);
+  });
 });
 
 describe("computeInvested", () => {

@@ -946,6 +946,33 @@ export default function PaperTradingPage() {
   );
   const portfolio = pnlBreakdown.portfolio;
 
+  // Persist upward cash repairs so Realized P&L and available cash stay consistent.
+  useEffect(() => {
+    if (!pnlBreakdown.cashRepaired) return;
+    const repaired = pnlBreakdown.portfolio.balance;
+    if (Math.abs(repaired - balance) < 0.5) return;
+    setBalance(repaired);
+    balanceRef.current = repaired;
+    saveStateToLocalStorage({
+      balance: repaired,
+      holdings,
+      trades: normalizedTrades as Trade[],
+      cloudSyncedAtMs: Date.now(),
+    });
+    void savePaperTradingState({
+      balance: repaired,
+      holdings,
+      positions: positionsRef.current,
+      trades: normalizedTrades,
+    }).catch(() => {});
+  }, [
+    pnlBreakdown.cashRepaired,
+    pnlBreakdown.portfolio.balance,
+    balance,
+    holdings,
+    normalizedTrades,
+  ]);
+
   const enrichOptions = useMemo(
     () => ({ strategyNamesBySymbol }),
     [strategyNamesBySymbol]
@@ -1094,14 +1121,14 @@ export default function PaperTradingPage() {
 
   const summaryItems = [
     {
-      label: "Cash remaining",
+      label: "Cash available",
       primary: formatCurrency(portfolio.balance),
       icon: Wallet,
       colorClass: "text-blue-600",
       hint: "Available to buy",
     },
     {
-      label: "Invested",
+      label: "Margin used",
       primary: formatCurrency(portfolio.invested),
       secondary:
         portfolio.currentValue > 0
@@ -1124,7 +1151,7 @@ export default function PaperTradingPage() {
       primary: `${pnlBreakdown.realizedPnl >= 0 ? "+" : ""}${formatCurrency(pnlBreakdown.realizedPnl)}`,
       icon: pnlBreakdown.realizedPnl >= 0 ? TrendingUp : TrendingDown,
       colorClass: pnlBreakdown.realizedPnl >= 0 ? "text-profit" : "text-loss",
-      hint: "Matched closed lots (FIFO)",
+      hint: "Closed trades (cash + invested − start)",
     },
   ];
 

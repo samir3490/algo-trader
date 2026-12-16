@@ -310,7 +310,7 @@ export default function DashboardPage() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="rounded-lg border border-sky-200 bg-white/80 p-4">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-sm text-text-secondary">Cash remaining</span>
+              <span className="text-sm text-text-secondary">Cash available</span>
               <div className="rounded-lg bg-sky-100 p-1.5">
                 <IndianRupee className="h-4 w-4 text-sky-700" />
               </div>
@@ -323,7 +323,7 @@ export default function DashboardPage() {
 
           <div className="rounded-lg border border-sky-200 bg-white/80 p-4">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-sm text-text-secondary">Invested</span>
+              <span className="text-sm text-text-secondary">Margin used</span>
               <div className="rounded-lg bg-sky-100 p-1.5">
                 <Wallet className="h-4 w-4 text-sky-700" />
               </div>
@@ -372,7 +372,7 @@ export default function DashboardPage() {
               </span>
               <span className="text-xs text-text-tertiary ml-1">vs start</span>
             </div>
-            <p className="text-xs text-text-tertiary mt-1">Matched closed lots (FIFO)</p>
+            <p className="text-xs text-text-tertiary mt-1">Closed trades (cash + invested − start)</p>
           </div>
         </div>
       </section>

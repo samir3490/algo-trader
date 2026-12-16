@@ -416,7 +416,8 @@ function firestoreToLocal(fs: FirestoreAppSettings): AppSettings {
     liveRules: {
       autoTradingEnabled: fs.liveAutoTradingEnabled === true,
       strategySellsOff: fs.liveRuleStrategySellsOff !== false,
-      clearRebuyLocks: fs.liveRuleClearRebuyLocks === true,
+      // Mirrored from paper Rules (Clear-rebuy is not a separate Live control).
+      clearRebuyLocks: fs.ruleClearRebuyLocks === true,
       preferStrongSectors: fs.liveRulePreferStrongSectors !== false,
       autoSeedUniverse: fs.liveRuleAutoSeedUniverse !== false,
       enforceCapitalLimits: fs.liveRuleEnforceCapitalLimits !== false,
@@ -559,7 +560,8 @@ function localToFirestore(s: AppSettings): Partial<FirestoreAppSettings> {
     liveRuleBasicExits2and5: false,
     liveRuleMaxPositions10: false,
     liveRuleStrategySellsOff: s.liveRules.strategySellsOff,
-    liveRuleClearRebuyLocks: s.liveRules.clearRebuyLocks,
+    // Clear-rebuy is paper Rules-only (shared scan gate); keep live field mirrored.
+    liveRuleClearRebuyLocks: s.paperRules.clearRebuyLocks,
     liveRulePreferStrongSectors: s.liveRules.preferStrongSectors,
     liveRuleMinBuySignals3: false,
     liveRuleAutoSeedUniverse: s.liveRules.autoSeedUniverse,
@@ -992,6 +994,20 @@ function SettingsContent() {
       if (localKey === "strategySellsOff") {
         riskManagement.enableStrategySellSignals = !enabled;
       }
+      // Clear-rebuy is Rules-only; keep Trading knobs in sync when toggled.
+      if (localKey === "clearRebuyLocks") {
+        if (enabled) {
+          riskManagement.rebuyCooldownMinutes = 0;
+          riskManagement.noSameDayRebuyAfterSell = false;
+          riskManagement.maxRoundTripsPerSymbolPerDay = 0;
+        } else if ((riskManagement.rebuyCooldownMinutes ?? 0) <= 0) {
+          riskManagement.rebuyCooldownMinutes = 240;
+          riskManagement.noSameDayRebuyAfterSell = true;
+          if ((riskManagement.maxRoundTripsPerSymbolPerDay ?? 0) <= 0) {
+            riskManagement.maxRoundTripsPerSymbolPerDay = 1;
+          }
+        }
+      }
       return { ...prev, paperRules, notifications, marketRegime, riskManagement };
     });
   }
@@ -1134,7 +1150,6 @@ function SettingsContent() {
     { catalogKey: "liveAutoTradingEnabled", localKey: "autoTradingEnabled" },
     { catalogKey: "liveRuleEnforceCapitalLimits", localKey: "enforceCapitalLimits" },
     { catalogKey: "liveRuleStrategySellsOff", localKey: "strategySellsOff" },
-    { catalogKey: "liveRuleClearRebuyLocks", localKey: "clearRebuyLocks" },
     { catalogKey: "liveRulePreferStrongSectors", localKey: "preferStrongSectors" },
     { catalogKey: "liveRuleAutoSeedUniverse", localKey: "autoSeedUniverse" },
     { catalogKey: "liveRuleRegimeWeighting", localKey: "regimeWeighting" },
@@ -2091,69 +2106,12 @@ function SettingsContent() {
                   className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-medium text-text-secondary mb-1.5">
-                  Rebuy Cooldown (minutes)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  step={15}
-                  value={settings.riskManagement.rebuyCooldownMinutes}
-                  onChange={(e) =>
-                    updateSettings("riskManagement", {
-                      rebuyCooldownMinutes: Math.max(0, Number(e.target.value) || 0),
-                    })
-                  }
-                  className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-                <p className="text-xs text-text-tertiary mt-1">
-                  Shared with Paper (default 240 = 4h). Clear-locks rule must stay off.
-                </p>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-text-secondary mb-1.5">
-                  Max Round-Trips / Symbol / Day
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={settings.riskManagement.maxRoundTripsPerSymbolPerDay}
-                  onChange={(e) =>
-                    updateSettings("riskManagement", {
-                      maxRoundTripsPerSymbolPerDay: Math.max(
-                        1,
-                        Number(e.target.value) || 1
-                      ),
-                    })
-                  }
-                  className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-              </div>
-              <div className="flex items-center gap-3 sm:col-span-2">
-                <label className="relative inline-flex cursor-pointer items-center">
-                  <input
-                    type="checkbox"
-                    checked={settings.riskManagement.noSameDayRebuyAfterSell}
-                    onChange={(e) =>
-                      updateSettings("riskManagement", {
-                        noSameDayRebuyAfterSell: e.target.checked,
-                      })
-                    }
-                    className="peer sr-only"
-                  />
-                  <div className="h-5 w-9 rounded-full bg-bg-tertiary peer-checked:bg-emerald-600 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all peer-checked:after:translate-x-full" />
-                </label>
-                <div>
-                  <p className="text-sm font-medium text-text-primary">
-                    No same-day rebuy after sell
-                  </p>
-                  <p className="text-xs text-text-tertiary">
-                    Shared with Paper — blocks rebuying a sold symbol until tomorrow.
-                  </p>
-                </div>
-              </div>
+              <p className="text-xs text-text-tertiary sm:col-span-2">
+                Rebuy cooldown / same-day ban / round-trips are shared — edit under{" "}
+                <span className="font-medium text-text-secondary">Paper Trading</span>
+                . Clear-locks gate lives on{" "}
+                <span className="font-medium text-text-secondary">Rules</span> only.
+              </p>
             </div>
           </section>
         </>
@@ -2668,7 +2626,7 @@ function SettingsContent() {
               className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
             <p className="text-xs text-text-tertiary mt-1">
-              After a sell, same symbol cannot be bought again for this long (default 240 = 4h).
+              Shared with live scans (default 240 = 4h). Leave Clear-locks off on Rules to enforce.
             </p>
           </div>
 
@@ -2692,7 +2650,7 @@ function SettingsContent() {
               className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
             <p className="text-xs text-text-tertiary mt-1">
-              Limits buy→sell cycles per symbol per day (stops SAIL-style whipsaw).
+              Limits buy→sell cycles per symbol per day (stops SAIL-style whipsaw). Shared with live.
             </p>
           </div>
 
@@ -2715,7 +2673,7 @@ function SettingsContent() {
                 No same-day rebuy after sell
               </p>
               <p className="text-xs text-text-tertiary">
-                After SAIL / Policybazaar is sold once today, strategies cannot buy it again until tomorrow.
+                Shared with live — after a symbol is sold once today, strategies cannot buy it again until tomorrow.
               </p>
             </div>
           </div>
