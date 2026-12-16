@@ -215,3 +215,35 @@ export async function dhanPlaceMarketOrder(
     message: orderId ? `Dhan order ${orderId}` : "Dhan order placed",
   };
 }
+
+/**
+ * Extend a still-valid Dhan Web access token by ~24h (invalidates the old one).
+ * Must be called before expiry — typically every 12h from cron.
+ * @see https://api.dhan.co/v2/RenewToken
+ */
+export async function dhanRenewAccessToken(
+  creds: DhanCredentials
+): Promise<{ ok: boolean; accessToken?: string; message?: string }> {
+  const res = await dhanFetch<Record<string, unknown>>(creds, "/RenewToken", {
+    method: "GET",
+  });
+  if (!res.ok) {
+    const msg =
+      (res.data as { errorMessage?: string } | null)?.errorMessage ||
+      res.raw.slice(0, 200) ||
+      `Dhan RenewToken failed (HTTP ${res.status})`;
+    return { ok: false, message: msg };
+  }
+  const token = String(
+    (res.data as { token?: string; accessToken?: string } | null)?.token ||
+      (res.data as { accessToken?: string } | null)?.accessToken ||
+      ""
+  ).trim();
+  if (!token) {
+    return {
+      ok: false,
+      message: "Dhan RenewToken returned no token field",
+    };
+  }
+  return { ok: true, accessToken: token };
+}

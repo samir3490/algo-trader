@@ -382,7 +382,8 @@ export interface AppSettings {
    * Which broker executes live algo orders. Default zerodha — existing setup unchanged.
    * Set to "dhan" after connecting Dhan in Settings.
    */
-  activeLiveBroker?: "zerodha" | "dhan";
+  /** zerodha | dhan | both — both mirrors live algo fills to Zerodha and Dhan. */
+  activeLiveBroker?: "zerodha" | "dhan" | "both";
   /** @deprecated Retired — use liveOrderNotional. Kept for Firestore compat. */
   liveRuleFixedOrderNotional: boolean;
   /** @deprecated Retired — use liveStopLossPercent / trail fields. */

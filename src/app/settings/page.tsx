@@ -155,7 +155,7 @@ interface AppSettings {
   liveTrading: {
     mirrorPaperAutomation: boolean;
     /** Which broker places live algo orders. Default zerodha. */
-    activeLiveBroker: "zerodha" | "dhan";
+    activeLiveBroker: "zerodha" | "dhan" | "both";
     enableRegimeWeighting: boolean;
     enableEntryConnectedExits: boolean;
     regimeAdxThreshold: number;
@@ -464,7 +464,11 @@ function firestoreToLocal(fs: FirestoreAppSettings): AppSettings {
     liveTrading: {
       mirrorPaperAutomation: fs.liveMirrorPaperAutomation === true,
       activeLiveBroker:
-        fs.activeLiveBroker === "dhan" ? "dhan" : "zerodha",
+        fs.activeLiveBroker === "both"
+          ? "both"
+          : fs.activeLiveBroker === "dhan"
+            ? "dhan"
+            : "zerodha",
       enableRegimeWeighting:
         fs.liveEnableRegimeWeighting ?? fs.enableRegimeWeighting !== false,
       enableEntryConnectedExits:
@@ -1750,19 +1754,14 @@ function SettingsContent() {
                   Dhan (optional second broker)
                 </h2>
                 <p className="text-xs text-text-secondary mt-1">
-                  Additive to Zerodha — does not remove or change your Kite setup.
-                  Generate an access token from{" "}
-                  <a
-                    href="https://dhanhq.co/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline"
-                  >
-                    dhanhq.co
-                  </a>{" "}
-                  / web.dhan.co → DhanHQ APIs. Tokens are still ~24h (SEBI); Dhan
-                  supports API key + TOTP renewal without a daily browser login
-                  like Kite.
+                  Additive to Zerodha — does not remove or change Kite or Paper.
+                  Token page:{" "}
+                  <span className="font-medium text-text-primary">
+                    web.dhan.co → Profile → DhanHQ Trading APIs → Access Token
+                  </span>{" "}
+                  (24 Hours). Not cloud.dhanhq.co (that is Dhan&apos;s AI cloud
+                  builder, not our app tokens). Cron auto-renews the saved token
+                  via RenewToken so you usually skip daily paste.
                 </p>
               </div>
             </div>
@@ -1774,19 +1773,22 @@ function SettingsContent() {
                 </label>
                 <select
                   value={settings.liveTrading.activeLiveBroker}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const v = e.target.value;
                     updateSettings("liveTrading", {
                       activeLiveBroker:
-                        e.target.value === "dhan" ? "dhan" : "zerodha",
-                    })
-                  }
+                        v === "both" ? "both" : v === "dhan" ? "dhan" : "zerodha",
+                    });
+                  }}
                   className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
                 >
-                  <option value="zerodha">Zerodha (default)</option>
-                  <option value="dhan">Dhan</option>
+                  <option value="zerodha">Zerodha only (default)</option>
+                  <option value="dhan">Dhan only</option>
+                  <option value="both">Both (Zerodha + Dhan)</option>
                 </select>
                 <p className="text-[11px] text-text-tertiary mt-1">
-                  Cron live buys/sells use this broker only. Save settings after
+                  Both = each live signal is mirrored to Zerodha and Dhan (uses
+                  capital on both). Paper is unchanged. Save settings after
                   changing.
                 </p>
               </div>

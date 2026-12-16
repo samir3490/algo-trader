@@ -9,8 +9,9 @@ import {
 } from "@/lib/live-trading/capital-limits";
 import {
   algoCapitalBook,
-  loadLiveBook,
+  loadLiveBookForBroker,
   recordLiveAlgoFill,
+  type LiveBook,
 } from "@/lib/live-trading/live-book";
 import { buildLiveOrderRecord } from "@/lib/live-trading/live-order-record";
 import { persistPaperOrderAdmin } from "@/lib/portfolio/paper-order-record-server";
@@ -32,6 +33,8 @@ import {
   dhanGetPositions,
   dhanPlaceMarketOrder,
 } from "@/lib/brokers/dhan/client";
+import { resolveLiveBrokerList } from "@/lib/brokers/resolve-active";
+import type { BrokerId } from "@/lib/brokers/types";
 
 export interface LiveAlgoOrderResult {
   ok: boolean;
@@ -39,10 +42,19 @@ export interface LiveAlgoOrderResult {
   orderId?: string;
   message?: string;
   qty?: number;
+  /** Per-broker outcomes when Active live broker = Both. */
+  brokerResults?: Array<{
+    broker: BrokerId;
+    ok: boolean;
+    skipped?: boolean;
+    orderId?: string;
+    message?: string;
+    qty?: number;
+  }>;
 }
 
 async function resolveZerodhaSellLot(
-  kite: NonNullable<Awaited<ReturnType<typeof loadLiveBook>>["kite"]>,
+  kite: NonNullable<LiveBook["kite"]>,
   symbol: string,
   product?: string
 ): Promise<BrokerLot | null> {
@@ -81,62 +93,56 @@ async function resolveDhanSellLot(
   return findSellLot(lots, symbol, product);
 }
 
-/** Place a live MARKET order for the first stored Kite account (algo path). */
-export async function placeLiveAlgoOrder(
+type PlaceInput = {
+  side: "BUY" | "SELL";
+  symbol: string;
+  exchange?: string;
+  price: number;
+  product?: string;
+  settings: LiveCapitalSettings & {
+    liveAutoTradingEnabled?: boolean;
+    liveRuleEnforceCapitalLimits?: boolean;
+  };
+  qty?: number;
+  positions?: { qty?: number; avgPrice?: number; average_price?: number }[];
+  holdings?: {
+    qty?: number;
+    quantity?: number;
+    avgPrice?: number;
+    average_price?: number;
+    invested?: number;
+  }[];
+  strategyName?: string;
+  reason?: string;
+};
+
+async function placeOnOneBroker(
   db: Firestore,
   appUserId: string,
-  input: {
-    side: "BUY" | "SELL";
-    symbol: string;
-    exchange?: string;
-    price: number;
-    product?: string;
-    settings: LiveCapitalSettings & {
-      liveAutoTradingEnabled?: boolean;
-      liveRuleEnforceCapitalLimits?: boolean;
-    };
-    /** For SELL, exact qty (or omit to use open live position/holding qty). */
-    qty?: number;
-    positions?: { qty?: number; avgPrice?: number; average_price?: number }[];
-    holdings?: {
-      qty?: number;
-      quantity?: number;
-      avgPrice?: number;
-      average_price?: number;
-      invested?: number;
-    }[];
-    strategyName?: string;
-    reason?: string;
-  }
-): Promise<LiveAlgoOrderResult> {
-  if (!isLiveTradingEnabled()) {
-    return { ok: false, skipped: true, message: "ENABLE_LIVE_TRADING is off" };
-  }
-  if (input.settings.liveAutoTradingEnabled !== true) {
-    return { ok: false, skipped: true, message: "Live auto trading switch is off" };
-  }
-
-  const book = await loadLiveBook(db, appUserId);
-  const broker = book.broker ?? "zerodha";
+  broker: BrokerId,
+  input: PlaceInput,
+  options: { updateCapital: boolean; enforceCapital: boolean }
+): Promise<LiveAlgoOrderResult & { broker: BrokerId }> {
+  const book = await loadLiveBookForBroker(db, appUserId, broker);
   if (!book.ok) {
     return {
+      broker,
       ok: false,
       skipped: true,
-      message: book.message || "Could not load live broker book",
+      message: book.message || `Could not load ${broker} session`,
     };
   }
   if (broker === "zerodha" && !book.kite) {
     return {
+      broker,
       ok: false,
       skipped: true,
       message: book.message || "Could not load Zerodha session",
     };
   }
-  if (
-    broker === "dhan" &&
-    (!book.dhanClientId || !book.dhanAccessToken)
-  ) {
+  if (broker === "dhan" && (!book.dhanClientId || !book.dhanAccessToken)) {
     return {
+      broker,
       ok: false,
       skipped: true,
       message: book.message || "Could not load Dhan session",
@@ -147,7 +153,6 @@ export async function placeLiveAlgoOrder(
   const price = Math.max(0, input.price);
   const product = input.product || "CNC";
   const notional = resolveLiveOrderNotional(input.settings);
-  // Capital gate uses algo-only deployed ₹ (not full broker / paper book).
   const capitalBook =
     input.positions != null || input.holdings != null
       ? {
@@ -166,9 +171,7 @@ export async function placeLiveAlgoOrder(
   const positions: LivePositionLike[] = capitalBook.positions;
   const holdings: LiveHoldingLike[] = capitalBook.holdings;
 
-  let qty =
-    input.qty != null && input.qty > 0 ? Math.floor(input.qty) : 0;
-  /** Broker avg before SELL — persisted so Trades/Analytics FIFO can show P&L. */
+  let qty = input.qty != null && input.qty > 0 ? Math.floor(input.qty) : 0;
   let sellEntryPrice = 0;
 
   if (input.side === "BUY") {
@@ -191,15 +194,16 @@ export async function placeLiveAlgoOrder(
     }
     if (qty <= 0) {
       return {
+        broker,
         ok: false,
         skipped: true,
-        message: `No live position/holding to sell for ${input.symbol.toUpperCase()} (checked positions + holdings incl. T1)`,
+        message: `No ${broker} position/holding to sell for ${input.symbol.toUpperCase()}`,
       };
     }
   }
 
   if (qty <= 0 || (input.side === "BUY" && price <= 0)) {
-    return { ok: false, message: "Invalid live qty/price" };
+    return { broker, ok: false, message: "Invalid live qty/price" };
   }
 
   const sellNetPnl =
@@ -207,7 +211,11 @@ export async function placeLiveAlgoOrder(
       ? Math.round((price - sellEntryPrice) * qty * 100) / 100
       : undefined;
 
-  if (input.side === "BUY" && input.settings.liveRuleEnforceCapitalLimits !== false) {
+  if (
+    options.enforceCapital &&
+    input.side === "BUY" &&
+    input.settings.liveRuleEnforceCapitalLimits !== false
+  ) {
     const gate = evaluateLiveBuyLimits({
       side: "BUY",
       qty,
@@ -217,12 +225,13 @@ export async function placeLiveAlgoOrder(
       holdings,
     });
     if (!gate.ok) {
-      return { ok: false, skipped: true, message: gate.error };
+      return { broker, ok: false, skipped: true, message: gate.error };
     }
     if (gate.remainingCapital < qty * price) {
       qty = qtyForLiveNotional(Math.min(notional, gate.remainingCapital), price);
       if (qty <= 0) {
         return {
+          broker,
           ok: false,
           skipped: true,
           message: gate.error || "No live capital left",
@@ -257,6 +266,7 @@ export async function placeLiveAlgoOrder(
       );
       if (!dhanResult.ok) {
         return {
+          broker,
           ok: false,
           message: dhanResult.message || "Dhan order failed",
         };
@@ -274,7 +284,6 @@ export async function placeLiveAlgoOrder(
         market_protection: -1,
         ...(strategyTag ? { tag: strategyTag } : {}),
       };
-      // Vercel IPs are blocked by Kite — always prefer the static-IP proxy when set.
       if (isZerodhaProxyConfigured() && book.apiKey && book.accessToken) {
         const proxyResult = await placeOrderViaZerodhaProxy(
           book.apiKey,
@@ -289,18 +298,25 @@ export async function placeLiveAlgoOrder(
     }
 
     if (!orderId) {
-      return { ok: false, message: "Live order placed but no order_id returned" };
+      return {
+        broker,
+        ok: false,
+        message: "Live order placed but no order_id returned",
+      };
     }
 
-    await recordLiveAlgoFill(db, appUserId, {
-      orderId,
-      side: input.side,
-      symbol: input.symbol,
-      qty,
-      price,
-      kiteUserId: book.kiteUserId || book.dhanClientId,
-    });
+    if (options.updateCapital) {
+      await recordLiveAlgoFill(db, appUserId, {
+        orderId,
+        side: input.side,
+        symbol: input.symbol,
+        qty,
+        price,
+        kiteUserId: book.kiteUserId || book.dhanClientId,
+      });
+    }
 
+    const brokerLabel = broker === "dhan" ? "Dhan" : "Zerodha";
     try {
       await persistPaperOrderAdmin(
         db,
@@ -313,17 +329,21 @@ export async function placeLiveAlgoOrder(
           qty,
           price,
           product,
-          strategyName: input.strategyName || "Live algo",
-          reason: input.reason || `Algo live ${input.side}`,
+          strategyName: input.strategyName || `Live algo · ${brokerLabel}`,
+          reason:
+            input.reason ||
+            `Algo live ${input.side} · ${brokerLabel}`,
           entryPrice: sellEntryPrice > 0 ? sellEntryPrice : undefined,
           netPnl: sellNetPnl,
         })
       );
     } catch (persistErr) {
-      console.error("Live order history persist failed:", formatKiteError(persistErr));
+      console.error(
+        "Live order history persist failed:",
+        formatKiteError(persistErr)
+      );
     }
 
-    // Await email so Vercel does not freeze the lambda before Gmail accepts it.
     try {
       await sendOrderEmail({
         mode: "LIVE",
@@ -335,19 +355,87 @@ export async function placeLiveAlgoOrder(
         orderType: "MARKET",
         product,
         orderId,
-        status: `LIVE ${input.side} EXECUTED`,
-        accountId: book.kiteUserId,
+        status: `LIVE ${input.side} EXECUTED · ${brokerLabel}`,
+        accountId: book.kiteUserId || book.dhanClientId,
         strategyName: input.strategyName,
-        reason: input.reason || `Algo live ${input.side}`,
+        reason: input.reason || `Algo live ${input.side} · ${brokerLabel}`,
       });
     } catch (emailErr) {
       console.error("Live order email failed:", formatKiteError(emailErr));
     }
 
-    return { ok: true, orderId, qty };
+    return { broker, ok: true, orderId, qty };
   } catch (e) {
-    return { ok: false, message: formatKiteError(e) };
+    return { broker, ok: false, message: formatKiteError(e) };
   }
+}
+
+/**
+ * Place a live MARKET order on the configured broker(s).
+ * Active live broker = Both → mirrors the same signal to Zerodha and Dhan.
+ * Paper trading is untouched.
+ */
+export async function placeLiveAlgoOrder(
+  db: Firestore,
+  appUserId: string,
+  input: PlaceInput
+): Promise<LiveAlgoOrderResult> {
+  if (!isLiveTradingEnabled()) {
+    return { ok: false, skipped: true, message: "ENABLE_LIVE_TRADING is off" };
+  }
+  if (input.settings.liveAutoTradingEnabled !== true) {
+    return {
+      ok: false,
+      skipped: true,
+      message: "Live auto trading switch is off",
+    };
+  }
+
+  const brokers = await resolveLiveBrokerList(db, appUserId);
+  const brokerResults: NonNullable<LiveAlgoOrderResult["brokerResults"]> = [];
+  let capitalUpdated = false;
+
+  for (const broker of brokers) {
+    const result = await placeOnOneBroker(db, appUserId, broker, input, {
+      // Shared algo capital counter — only bump once when dual-routing.
+      updateCapital: !capitalUpdated,
+      enforceCapital: !capitalUpdated,
+    });
+    brokerResults.push({
+      broker: result.broker,
+      ok: result.ok,
+      skipped: result.skipped,
+      orderId: result.orderId,
+      message: result.message,
+      qty: result.qty,
+    });
+    if (result.ok) capitalUpdated = true;
+  }
+
+  const okResults = brokerResults.filter((r) => r.ok);
+  if (okResults.length === 0) {
+    const first = brokerResults[0];
+    return {
+      ok: false,
+      skipped: brokerResults.every((r) => r.skipped),
+      message:
+        brokerResults.map((r) => `${r.broker}: ${r.message || "failed"}`).join(" · ") ||
+        "Live order failed on all brokers",
+      brokerResults,
+      ...(first?.skipped ? { skipped: true } : {}),
+    };
+  }
+
+  return {
+    ok: true,
+    orderId: okResults.map((r) => r.orderId).filter(Boolean).join(","),
+    qty: okResults[0]?.qty,
+    message:
+      okResults.length > 1
+        ? `Filled on ${okResults.map((r) => r.broker).join(" + ")}`
+        : undefined,
+    brokerResults,
+  };
 }
 
 function formatKiteError(e: unknown): string {

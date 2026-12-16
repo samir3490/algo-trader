@@ -112,8 +112,22 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    // Renew Dhan access tokens before the scan so 24h SEBI expiry does not
+    // require a daily browser paste (RenewToken needs a still-valid token).
+    let dhanRenew: { renewed: number; failed: number } | undefined;
+    if (isFirebaseAdminConfigured()) {
+      try {
+        const { renewAllDhanAccessTokens } = await import(
+          "@/lib/brokers/dhan/renew-tokens"
+        );
+        dhanRenew = await renewAllDhanAccessTokens(getAdminFirestore());
+      } catch (renewErr) {
+        console.error("Dhan token renew before scan failed:", renewErr);
+      }
+    }
+
     const result = await runStrategiesForAllUsers({ invokedBy: "cron" });
-    return NextResponse.json(result);
+    return NextResponse.json({ ...result, dhanRenew });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Cron run failed";
     console.error("Cron strategies error:", error);

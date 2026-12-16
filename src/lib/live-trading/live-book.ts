@@ -7,7 +7,10 @@ import {
 } from "@/lib/live-trading/capital-limits";
 import { listServerKiteTokens } from "@/lib/zerodha/server-token-store";
 import { todayDateKeyIST } from "@/lib/portfolio/compute-portfolio";
-import { resolveActiveLiveBroker } from "@/lib/brokers/resolve-active";
+import {
+  resolveActiveLiveBrokerMode,
+  resolveLiveBrokerList,
+} from "@/lib/brokers/resolve-active";
 import { loadServerDhanToken } from "@/lib/brokers/dhan/token-store";
 import {
   dhanGetHoldings,
@@ -211,16 +214,50 @@ async function loadDhanLiveBook(
   };
 }
 
-/** Load active broker session + algo-only live quotas (not paper). */
-export async function loadLiveBook(
+/** Load a specific broker session + algo-only live quotas (not paper). */
+export async function loadLiveBookForBroker(
   db: Firestore,
-  appUserId: string
+  appUserId: string,
+  broker: BrokerId
 ): Promise<LiveBook> {
-  const broker = await resolveActiveLiveBroker(db, appUserId);
   if (broker === "dhan") {
     return loadDhanLiveBook(db, appUserId);
   }
   return loadZerodhaLiveBook(db, appUserId);
+}
+
+/**
+ * Load active broker session for UI / single-broker paths.
+ * When mode is "both", returns Zerodha book if connected, else Dhan.
+ */
+export async function loadLiveBook(
+  db: Firestore,
+  appUserId: string
+): Promise<LiveBook> {
+  const mode = await resolveActiveLiveBrokerMode(db, appUserId);
+  if (mode === "both") {
+    const list = await resolveLiveBrokerList(db, appUserId);
+    let lastFail: LiveBook | null = null;
+    for (const broker of list) {
+      const book = await loadLiveBookForBroker(db, appUserId, broker);
+      if (book.ok) return book;
+      lastFail = book;
+    }
+    return (
+      lastFail ?? {
+        ok: false,
+        message: "No live broker connected (Zerodha or Dhan)",
+        positions: [],
+        holdings: [],
+        openSymbols: new Set(),
+        openCount: 0,
+        deployed: 0,
+        tradesToday: 0,
+        buyNotionalToday: 0,
+      }
+    );
+  }
+  return loadLiveBookForBroker(db, appUserId, mode);
 }
 
 /**
