@@ -70,9 +70,10 @@ describe("normalizeAppSettings", () => {
     assert.equal(out.trailingStopPercent, 2);
     assert.equal(out.trailingStopAfterTargetPercent, 2);
     assert.equal(out.enableStrategySellSignals, false);
-    assert.equal(out.rebuyCooldownMinutes, 0);
+    // Minutes stay stored; paper gate zeros them when clear-locks is on.
+    assert.equal(out.rebuyCooldownMinutes, 240);
     assert.equal(out.noSameDayRebuyAfterSell, false);
-    assert.equal(out.maxRoundTripsPerSymbolPerDay, 0);
+    assert.equal(out.maxRoundTripsPerSymbolPerDay, 1);
     assert.equal(out.maxPositions, SIMPLE_PAPER_MAX_POSITIONS);
     assert.equal(out.ruleBasicExits2and5, false);
     assert.equal(out.ruleMaxPositions25, false);

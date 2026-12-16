@@ -8,6 +8,7 @@ import { PAPER_RULE_CATALOG, type PaperRuleKey } from "./paper-rules";
 export type LiveRuleKey =
   | "liveAutoTradingEnabled"
   | "liveRuleStrategySellsOff"
+  | "liveRuleClearRebuyLocks"
   | "liveRulePreferStrongSectors"
   | "liveRuleAutoSeedUniverse"
   | "liveRuleRegimeWeighting"
@@ -25,14 +26,17 @@ export interface LiveRuleDefinition {
   defaultOn: boolean;
   /** Matching paper rule when this is a 1:1 copy. */
   paperKey?: PaperRuleKey;
+  /**
+   * When true, Settings shows the inverse of the stored flag (clear-locks OFF
+   * displays as “No same-day rebuy” ON).
+   */
+  invertUi?: boolean;
 }
 
-/**
- * Paper rule → live rule key (same defaultOn as paper catalog).
- * Clear-rebuy is paper-Rules-only (shared scan gate) — intentionally omitted.
- */
-export const PAPER_TO_LIVE_RULE: Partial<Record<PaperRuleKey, LiveRuleKey>> = {
+/** Paper rule → live rule key (same defaultOn as paper catalog). */
+export const PAPER_TO_LIVE_RULE: Record<PaperRuleKey, LiveRuleKey> = {
   ruleStrategySellsOff: "liveRuleStrategySellsOff",
+  ruleClearRebuyLocks: "liveRuleClearRebuyLocks",
   rulePreferStrongSectors: "liveRulePreferStrongSectors",
   ruleAutoSeedUniverse: "liveRuleAutoSeedUniverse",
   enableRegimeWeighting: "liveRuleRegimeWeighting",
@@ -71,6 +75,16 @@ export const LIVE_RULE_CATALOG: LiveRuleDefinition[] = [
       "When on, live exits only via stop/trailing — not strategy SELL signals. Turn off to allow strategy sells. Only on/off for this (no duplicate on the Live Trading tab).",
     defaultOn: paperDefault("ruleStrategySellsOff"),
     paperKey: "ruleStrategySellsOff",
+  },
+  {
+    key: "liveRuleClearRebuyLocks",
+    category: "Gates",
+    label: "No same-day rebuy after sell",
+    description:
+      "Live only (Paper has its own matching rule). On by default: after a sell, block same-symbol live rebuy until tomorrow and keep cooldown. Off: clear live rebuy & day locks each scan.",
+    defaultOn: paperDefault("ruleClearRebuyLocks"),
+    paperKey: "ruleClearRebuyLocks",
+    invertUi: true,
   },
   {
     key: "liveRulePreferStrongSectors",

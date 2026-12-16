@@ -153,20 +153,15 @@ export function normalizeAppSettings(settings: AppSettings): AppSettings {
     next.ruleClearRebuyLocks = false;
   }
 
-  if (isPaperRuleOn(next, "ruleClearRebuyLocks")) {
-    // Single shared gate off in UI ("No same-day rebuy") → allow immediate rebuy.
-    next.rebuyCooldownMinutes = 0;
-    next.noSameDayRebuyAfterSell = false;
-    next.maxRoundTripsPerSymbolPerDay = 0;
-  } else {
-    // Gate on in UI → always enforce same-day ban + cooldown (paper + live).
-    if ((next.rebuyCooldownMinutes ?? 0) <= 0) {
-      next.rebuyCooldownMinutes = SIMPLE_PAPER_REBUY_COOLDOWN_MINUTES;
-    }
-    next.noSameDayRebuyAfterSell = true;
-    if (legacyChurnDefaults && (settings.maxRoundTripsPerSymbolPerDay ?? 0) <= 0) {
-      next.maxRoundTripsPerSymbolPerDay = 1;
-    }
+  // Paper / live clear-locks are independent. Minute fields stay in settings;
+  // resolveRebuyGate() applies them per mode at scan time.
+  if ((next.rebuyCooldownMinutes ?? 0) <= 0) {
+    next.rebuyCooldownMinutes = SIMPLE_PAPER_REBUY_COOLDOWN_MINUTES;
+  }
+  // Paper-facing derived flag (live uses liveRuleClearRebuyLocks via resolveRebuyGate).
+  next.noSameDayRebuyAfterSell = !isPaperRuleOn(next, "ruleClearRebuyLocks");
+  if (legacyChurnDefaults && (settings.maxRoundTripsPerSymbolPerDay ?? 0) <= 0) {
+    next.maxRoundTripsPerSymbolPerDay = 1;
   }
 
   // Keep notification / regime booleans as stored (Rules tab writes them).

@@ -416,8 +416,7 @@ function firestoreToLocal(fs: FirestoreAppSettings): AppSettings {
     liveRules: {
       autoTradingEnabled: fs.liveAutoTradingEnabled === true,
       strategySellsOff: fs.liveRuleStrategySellsOff !== false,
-      // Mirrored from paper Rules (Clear-rebuy is not a separate Live control).
-      clearRebuyLocks: fs.ruleClearRebuyLocks === true,
+      clearRebuyLocks: fs.liveRuleClearRebuyLocks === true,
       preferStrongSectors: fs.liveRulePreferStrongSectors !== false,
       autoSeedUniverse: fs.liveRuleAutoSeedUniverse !== false,
       enforceCapitalLimits: fs.liveRuleEnforceCapitalLimits !== false,
@@ -560,8 +559,7 @@ function localToFirestore(s: AppSettings): Partial<FirestoreAppSettings> {
     liveRuleBasicExits2and5: false,
     liveRuleMaxPositions10: false,
     liveRuleStrategySellsOff: s.liveRules.strategySellsOff,
-    // Clear-rebuy is paper Rules-only (shared scan gate); keep live field mirrored.
-    liveRuleClearRebuyLocks: s.paperRules.clearRebuyLocks,
+    liveRuleClearRebuyLocks: s.liveRules.clearRebuyLocks,
     liveRulePreferStrongSectors: s.liveRules.preferStrongSectors,
     liveRuleMinBuySignals3: false,
     liveRuleAutoSeedUniverse: s.liveRules.autoSeedUniverse,
@@ -1150,6 +1148,7 @@ function SettingsContent() {
     { catalogKey: "liveAutoTradingEnabled", localKey: "autoTradingEnabled" },
     { catalogKey: "liveRuleEnforceCapitalLimits", localKey: "enforceCapitalLimits" },
     { catalogKey: "liveRuleStrategySellsOff", localKey: "strategySellsOff" },
+    { catalogKey: "liveRuleClearRebuyLocks", localKey: "clearRebuyLocks" },
     { catalogKey: "liveRulePreferStrongSectors", localKey: "preferStrongSectors" },
     { catalogKey: "liveRuleAutoSeedUniverse", localKey: "autoSeedUniverse" },
     { catalogKey: "liveRuleRegimeWeighting", localKey: "regimeWeighting" },
@@ -1207,9 +1206,7 @@ function SettingsContent() {
             <p className="text-xs text-sky-950 leading-relaxed">
               Boolean gates only. Order size, stop %, trail %, max positions, and
               min buy signals are editable numbers on the{" "}
-              <strong>Paper Trading</strong> tab — not toggles.{" "}
-              <strong>No same-day rebuy</strong> is shared with live (one control).
-              Active gates:{" "}
+              <strong>Paper Trading</strong> tab — not toggles. Active gates:{" "}
               <strong>
                 {
                   RULE_UI_KEYS.filter(({ catalogKey, localKey }) => {
@@ -1286,8 +1283,8 @@ function SettingsContent() {
 
           <p className="text-xs text-text-tertiary">
             Tip: edit buy size, stop %, trail %, max positions, and min buy
-            signals on the Paper Trading tab. Most Live Rules are separate;
-            <strong> No same-day rebuy</strong> is the shared paper+live exception.
+            signals on the Paper Trading tab. Live Rules are separate — paper
+            gates here do not change live.
           </p>
         </section>
         </>
@@ -1306,9 +1303,9 @@ function SettingsContent() {
                 Live trading rules
               </h2>
               <p className="text-xs text-text-secondary">
-                Live-only gates (kill switch, capital limits, sells, ranking…).
-                Same-day rebuy is not listed here — it lives once under Paper
-                Rules and applies to paper + live. Save after changing.
+                Full copy of Paper Rules with the same defaults — test on paper
+                first, then flip the matching live rule. Changes here never
+                affect paper. Save after changing.
               </p>
             </div>
           </div>
@@ -1325,9 +1322,11 @@ function SettingsContent() {
               editable on the <strong>Live Trading</strong> tab. Active gates:{" "}
               <strong>
                 {
-                  LIVE_RULE_UI_KEYS.filter(
-                    ({ localKey }) => settings.liveRules[localKey]
-                  ).length
+                  LIVE_RULE_UI_KEYS.filter(({ catalogKey, localKey }) => {
+                    const def = LIVE_RULE_CATALOG.find((r) => r.key === catalogKey);
+                    const stored = settings.liveRules[localKey];
+                    return def?.invertUi ? !stored : stored;
+                  }).length
                 }
                 /{LIVE_RULE_UI_KEYS.length}
               </strong>
@@ -1360,7 +1359,8 @@ function SettingsContent() {
                     const def = LIVE_RULE_CATALOG.find(
                       (r) => r.key === catalogKey
                     )!;
-                    const on = settings.liveRules[localKey];
+                    const stored = settings.liveRules[localKey];
+                    const on = def.invertUi ? !stored : stored;
                     return (
                       <div
                         key={catalogKey}
@@ -1379,7 +1379,10 @@ function SettingsContent() {
                             type="checkbox"
                             checked={on}
                             onChange={(e) =>
-                              toggleLiveRule(localKey, e.target.checked)
+                              toggleLiveRule(
+                                localKey,
+                                def.invertUi ? !e.target.checked : e.target.checked
+                              )
                             }
                             className="peer sr-only"
                           />
@@ -2115,13 +2118,13 @@ function SettingsContent() {
                 />
               </div>
               <p className="text-xs text-text-tertiary sm:col-span-2">
-                Rebuy gate is shared:{" "}
+                Live same-day rebuy gate:{" "}
                 <span className="font-medium text-text-secondary">
-                  Rules → No same-day rebuy after sell
-                </span>{" "}
-                (one control for paper + live). Cooldown / round-trip minutes are
-                under{" "}
-                <span className="font-medium text-text-secondary">Paper Trading</span>.
+                  Live Rules → No same-day rebuy after sell
+                </span>
+                . Cooldown / round-trip minutes are under{" "}
+                <span className="font-medium text-text-secondary">Paper Trading</span>{" "}
+                (shared minute fields).
               </p>
             </div>
           </section>
@@ -2637,11 +2640,8 @@ function SettingsContent() {
               className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
             <p className="text-xs text-text-tertiary mt-1">
-              Shared paper + live (default 240 = 4h). Applied when{" "}
-              <span className="font-medium text-text-secondary">
-                Rules → No same-day rebuy
-              </span>{" "}
-              is on.
+              Default 240 = 4h. Used when Paper Rules / Live Rules → No same-day
+              rebuy is on for that mode.
             </p>
           </div>
 
@@ -2665,7 +2665,7 @@ function SettingsContent() {
               className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
             <p className="text-xs text-text-tertiary mt-1">
-              Shared paper + live. Applied when Rules → No same-day rebuy is on.
+              Applied per mode when that mode&apos;s No same-day rebuy rule is on.
             </p>
           </div>
 

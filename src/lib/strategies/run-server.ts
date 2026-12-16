@@ -61,6 +61,7 @@ import {
 } from "@/lib/settings/normalize-settings";
 import { isPaperRuleOn } from "@/lib/settings/paper-rules";
 import { isLiveRuleOn } from "@/lib/settings/live-rules";
+import { resolveRebuyGate } from "@/lib/settings/rebuy-gate";
 import { placeLiveAlgoOrder } from "@/lib/live-trading/place-live-algo-order";
 import { applyLiveRiskExits } from "@/lib/live-trading/live-risk-exits";
 import { isLiveTradingEnabled } from "@/lib/core/config";
@@ -608,21 +609,12 @@ export async function runStrategiesForUser(
     symbolsLockedToday: loadedLocks,
   } = await loadRunnerMeta(db, userId);
   const emailDedupe = new Set(existingEmailKeys);
-  const clearLocks = isPaperRuleOn(userSettings, "ruleClearRebuyLocks");
-  // When the clear-locks rule is on, wipe day-locks so fills are not blocked.
-  let symbolCooldownUntil: Record<string, number> = clearLocks
-    ? {}
-    : { ...loadedCooldown };
-  let symbolsLockedToday: Record<string, string> = clearLocks
-    ? {}
-    : { ...loadedLocks };
-  const dedupe = new Set(
-    clearLocks
-      ? [...existingDedupeKeys].filter(
-          (k) => !k.startsWith("NO-BUY:") && !k.startsWith("BUY-TODAY:")
-        )
-      : existingDedupeKeys
-  );
+  const paperRebuy = resolveRebuyGate(userSettings, "paper");
+  const liveRebuy = resolveRebuyGate(userSettings, "live");
+  // Keep persisted locks; each mode ignores them when its clear-locks flag is on.
+  let symbolCooldownUntil: Record<string, number> = { ...loadedCooldown };
+  let symbolsLockedToday: Record<string, string> = { ...loadedLocks };
+  const dedupe = new Set(existingDedupeKeys);
   const soldThisRun = new Set<string>();
   /** Live symbols already sold this scan (paper-mirror or independent live risk). */
   const liveRiskSoldThisRun = new Set<string>();
@@ -945,12 +937,15 @@ export async function runStrategiesForUser(
       }
     }
 
-    const cooldownMs = (userSettings.rebuyCooldownMinutes ?? 0) * 60 * 1000;
+    const riskCooldownMs = Math.max(
+      paperRebuy.rebuyCooldownMinutes,
+      liveRebuy.rebuyCooldownMinutes
+    ) * 60 * 1000;
     for (const exit of riskResult.exits) {
       const key = symKey(exit.symbol, exit.exchange);
       soldThisRun.add(key);
-      if (cooldownMs > 0) {
-        symbolCooldownUntil[key] = Date.now() + cooldownMs;
+      if (riskCooldownMs > 0) {
+        symbolCooldownUntil[key] = Date.now() + riskCooldownMs;
         symbolsLockedToday = lockSymbolForToday(
           symbolsLockedToday,
           exit.symbol,
@@ -1211,11 +1206,16 @@ export async function runStrategiesForUser(
         holdings: paperState.holdings ?? [],
         positions: paperState.positions,
         trades: paperState.trades ?? [],
-        settings: cronSettings,
+        settings: {
+          ...cronSettings,
+          noSameDayRebuyAfterSell: paperRebuy.noSameDayRebuyAfterSell,
+          rebuyCooldownMinutes: paperRebuy.rebuyCooldownMinutes,
+          maxRoundTripsPerSymbolPerDay: paperRebuy.maxRoundTripsPerSymbolPerDay,
+        },
         soldThisRun,
         boughtThisRun,
-        symbolCooldownUntil,
-        symbolsLockedToday,
+        symbolCooldownUntil: paperRebuy.clearLocks ? {} : symbolCooldownUntil,
+        symbolsLockedToday: paperRebuy.clearLocks ? {} : symbolsLockedToday,
         ownerStrategyId: baseDecision.ownerStrategyId,
       }
     );
@@ -1544,7 +1544,10 @@ export async function runStrategiesForUser(
           );
           continue;
         }
-        if (dedupe.has(executionNoBuyTodayKey(decision.symbol))) {
+        if (
+          !liveRebuy.clearLocks &&
+          dedupe.has(executionNoBuyTodayKey(decision.symbol))
+        ) {
           bumpReason(
             diagnostics.skipReasons,
             "Live: NO-BUY lock today — no rebuy"
@@ -1567,11 +1570,16 @@ export async function runStrategiesForUser(
             holdings: [],
             positions: [],
             trades: paperState.trades ?? [],
-            settings: cronSettings,
+            settings: {
+              ...cronSettings,
+              noSameDayRebuyAfterSell: liveRebuy.noSameDayRebuyAfterSell,
+              rebuyCooldownMinutes: liveRebuy.rebuyCooldownMinutes,
+              maxRoundTripsPerSymbolPerDay: liveRebuy.maxRoundTripsPerSymbolPerDay,
+            },
             soldThisRun,
             boughtThisRun,
-            symbolCooldownUntil,
-            symbolsLockedToday,
+            symbolCooldownUntil: liveRebuy.clearLocks ? {} : symbolCooldownUntil,
+            symbolsLockedToday: liveRebuy.clearLocks ? {} : symbolsLockedToday,
             ownerStrategyId: decision.ownerStrategyId,
           }
         );
@@ -1829,9 +1837,12 @@ export async function runStrategiesForUser(
         paperState = ensurePositions(state);
         dedupe.add(executionDedupeKey(decision.symbol));
         soldThisRun.add(key);
-        const cooldownMs = (userSettings.rebuyCooldownMinutes ?? 0) * 60 * 1000;
-        if (cooldownMs > 0) {
-          symbolCooldownUntil[key] = Date.now() + cooldownMs;
+        const sellCooldownMs = Math.max(
+          paperRebuy.rebuyCooldownMinutes,
+          liveRebuy.rebuyCooldownMinutes
+        ) * 60 * 1000;
+        if (sellCooldownMs > 0) {
+          symbolCooldownUntil[key] = Date.now() + sellCooldownMs;
           symbolsLockedToday = lockSymbolForToday(
             symbolsLockedToday,
             decision.symbol,
