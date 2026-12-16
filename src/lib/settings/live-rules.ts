@@ -67,7 +67,7 @@ export const LIVE_RULE_CATALOG: LiveRuleDefinition[] = [
     category: "Exits",
     label: "Ignore strategy SELL signals",
     description:
-      "Live exits only via stop/trailing. Strategy SELL signals do not close live positions. Same default as paper.",
+      "When on, live exits only via stop/trailing — not strategy SELL signals. Turn off to allow strategy sells. Only on/off for this (no duplicate on the Live Trading tab).",
     defaultOn: paperDefault("ruleStrategySellsOff"),
     paperKey: "ruleStrategySellsOff",
   },

@@ -1187,20 +1187,40 @@ function LiveTradingContent() {
         </div>
 
         <div className="mb-4 rounded-lg border border-emerald-200 bg-white/80 px-4 py-3 text-xs text-emerald-950">
-          <span className="font-medium">Algo sizing: </span>
+          <span className="font-medium">Position sizing: </span>
           ₹{liveOrderNotional.toLocaleString("en-IN")} / trade · ₹
-          {liveCapitalLimit.toLocaleString("en-IN")} algo cap · algo deployed ₹
+          {liveCapitalLimit.toLocaleString("en-IN")} algo cap · deployed ₹
           {Math.round(liveDeployed).toLocaleString("en-IN")} · remaining ₹
           {Math.round(liveRemaining).toLocaleString("en-IN")}
-          {" "}
-          (existing holdings do not count)
           {" · "}
           <Link href="/settings?tab=live" className="underline font-medium">
-            Edit limits
+            Settings
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        {appSettings &&
+          ((appSettings.liveStopLossPercent ?? 0) > 0 ||
+            (appSettings.liveTrailingStopPercent ?? 0) > 0 ||
+            appSettings.liveAutoTrailingStop !== false) && (
+          <div className="mb-4 rounded-lg border border-emerald-300/60 bg-white/70 px-4 py-3 text-xs text-emerald-950">
+            <span className="font-medium text-emerald-800">Risk guard active: </span>
+            {(appSettings.liveStopLossPercent ?? 0) > 0 && (
+              <span>stop loss at −{appSettings.liveStopLossPercent}%</span>
+            )}
+            {(appSettings.liveStopLossPercent ?? 0) > 0 &&
+              (appSettings.liveTrailingStopPercent ?? 0) > 0 &&
+              " · "}
+            {(appSettings.liveTrailingStopPercent ?? 0) > 0 && (
+              <span>
+                trailing {appSettings.liveTrailingStopPercent}% from peak (after +
+                {appSettings.liveTakeProfitPercent ?? 5}%)
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Same 4-card primary strip as Paper: cash / invested / unrealized / realized */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <StatCard
             label="Available cash"
             primary={formatCurrency(selectedFunds?.available ?? 0)}
@@ -1210,39 +1230,31 @@ function LiveTradingContent() {
             className="border-emerald-200 bg-white"
           />
           <StatCard
-            label="Margin used"
-            primary={formatCurrency(selectedFunds?.used ?? 0)}
-            hint={`Net ${formatCurrency(selectedFunds?.net ?? 0)}`}
+            label="Invested"
+            primary={formatCurrency(holdingsTotals.invested)}
+            hint={`Margin used ${formatCurrency(selectedFunds?.used ?? 0)}`}
             icon={Wallet}
             colorClass="text-text-primary"
             className="border-emerald-200 bg-white"
           />
           <StatCard
-            label="Realized P&L (algo)"
-            primary={formatCurrency(liveRealizedPnl)}
-            hint="Closed LIVE fills (FIFO / stored cost)"
-            icon={liveRealizedPnl >= 0 ? TrendingUp : TrendingDown}
+            label="Unrealized P&L"
+            primary={formatCurrency(holdingsTotals.pnl)}
+            secondary={formatPercent(holdingsPnlPercent)}
+            hint={`Day positions ${formatCurrency(netPnl)}`}
+            icon={holdingsTotals.pnl >= 0 ? TrendingUp : TrendingDown}
             colorClass={
-              liveRealizedPnl >= 0 ? "text-emerald-700" : "text-red-700"
+              holdingsTotals.pnl >= 0 ? "text-emerald-700" : "text-red-700"
             }
             className="border-emerald-200 bg-white"
           />
           <StatCard
-            label="Day P&L (positions)"
-            primary={formatCurrency(netPnl)}
-            hint={`${positions.length} open position${positions.length === 1 ? "" : "s"}`}
-            icon={netPnl >= 0 ? TrendingUp : TrendingDown}
-            colorClass={netPnl >= 0 ? "text-emerald-700" : "text-red-700"}
-            className="border-emerald-200 bg-white"
-          />
-          <StatCard
-            label="Holdings P&L"
-            primary={formatCurrency(holdingsTotals.pnl)}
-            secondary={formatPercent(holdingsPnlPercent)}
-            hint={`Invested ${formatCurrency(holdingsTotals.invested)}`}
-            icon={Wallet}
+            label="Realized P&L"
+            primary={formatCurrency(liveRealizedPnl)}
+            hint="Closed LIVE fills (FIFO)"
+            icon={liveRealizedPnl >= 0 ? TrendingUp : TrendingDown}
             colorClass={
-              holdingsTotals.pnl >= 0 ? "text-emerald-700" : "text-red-700"
+              liveRealizedPnl >= 0 ? "text-emerald-700" : "text-red-700"
             }
             className="border-emerald-200 bg-white"
           />

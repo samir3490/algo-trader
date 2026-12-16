@@ -187,10 +187,10 @@ function SettingsTabBar({
   onChange: (tab: SettingsTab) => void;
 }) {
   const tabs: { id: SettingsTab; label: string; hint: string }[] = [
-    { id: "rules", label: "Paper Rules", hint: "Simulated" },
-    { id: "paper", label: "Paper Trading", hint: "Simulated" },
-    { id: "live-rules", label: "Live Rules", hint: "Real money" },
-    { id: "live", label: "Live Trading", hint: "Real money" },
+    { id: "rules", label: "Paper Rules", hint: "On/off gates" },
+    { id: "paper", label: "Paper Trading", hint: "Numbers" },
+    { id: "live-rules", label: "Live Rules", hint: "On/off gates" },
+    { id: "live", label: "Live Trading", hint: "Numbers" },
     { id: "general", label: "General", hint: "Alerts & accounts" },
   ];
   return (
@@ -533,7 +533,7 @@ function localToFirestore(s: AppSettings): Partial<FirestoreAppSettings> {
     maxRoundTripsPerSymbolPerDay: s.riskManagement.maxRoundTripsPerSymbolPerDay,
     noSameDayRebuyAfterSell: s.riskManagement.noSameDayRebuyAfterSell,
     minHoldMinutesBeforeSell: s.riskManagement.minHoldMinutesBeforeSell,
-    enableStrategySellSignals: s.riskManagement.enableStrategySellSignals,
+    enableStrategySellSignals: !s.paperRules.strategySellsOff,
     strategySellMinSignals: s.riskManagement.strategySellMinSignals,
     autoTrailingStop: s.riskManagement.autoTrailingStop,
     trailingStopPercent: s.riskManagement.trailingStopPercent,
@@ -582,7 +582,7 @@ function localToFirestore(s: AppSettings): Partial<FirestoreAppSettings> {
     liveTakeProfitPercent: s.liveTrading.takeProfitPercent,
     liveMaxPositions: s.liveTrading.maxPositions,
     minBuySignals: s.riskManagement.minBuySignals,
-    liveEnableStrategySellSignals: s.liveTrading.enableStrategySellSignals,
+    liveEnableStrategySellSignals: !s.liveRules.strategySellsOff,
     liveStrategySellMinSignals: s.liveTrading.strategySellMinSignals,
     liveAutoTrailingStop: s.liveTrading.autoTrailingStop,
     liveTrailingStopPercent: s.liveTrading.trailingStopPercent,
@@ -976,6 +976,7 @@ function SettingsContent() {
       const paperRules = { ...prev.paperRules, [localKey]: enabled };
       const notifications = { ...prev.notifications };
       const marketRegime = { ...prev.marketRegime };
+      const riskManagement = { ...prev.riskManagement };
       if (localKey === "emailDigest") notifications.emailDigest = enabled;
       if (localKey === "riskExitEmails") notifications.riskExits = enabled;
       if (localKey === "weeklyShortlistEmail") {
@@ -987,7 +988,11 @@ function SettingsContent() {
       if (localKey === "entryConnectedExits") {
         marketRegime.enableEntryConnectedExits = enabled;
       }
-      return { ...prev, paperRules, notifications, marketRegime };
+      // Rules "Ignore strategy SELL" is the single control (inverse of enable sells).
+      if (localKey === "strategySellsOff") {
+        riskManagement.enableStrategySellSignals = !enabled;
+      }
+      return { ...prev, paperRules, notifications, marketRegime, riskManagement };
     });
   }
 
@@ -995,10 +1000,20 @@ function SettingsContent() {
     localKey: keyof AppSettings["liveRules"],
     enabled: boolean
   ) {
-    setSettings((prev) => ({
-      ...prev,
-      liveRules: { ...prev.liveRules, [localKey]: enabled },
-    }));
+    setSettings((prev) => {
+      const liveRules = { ...prev.liveRules, [localKey]: enabled };
+      const liveTrading = { ...prev.liveTrading };
+      if (localKey === "regimeWeighting") {
+        liveTrading.enableRegimeWeighting = enabled;
+      }
+      if (localKey === "entryConnectedExits") {
+        liveTrading.enableEntryConnectedExits = enabled;
+      }
+      if (localKey === "strategySellsOff") {
+        liveTrading.enableStrategySellSignals = !enabled;
+      }
+      return { ...prev, liveRules, liveTrading };
+    });
   }
 
   async function persistServerToken(kiteUserId: string) {
@@ -1816,16 +1831,22 @@ function SettingsContent() {
             </div>
           </section>
 
-          {/* ── Live Auto-Scan — Market Regime (mirrors paper sky card) ─── */}
+          {/* ── Live Market Regime numbers (toggles under Live Rules) ─── */}
           <section className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-4 sm:p-6 space-y-4">
             <div>
               <h2 className="text-base font-semibold text-text-primary">
-                Live Auto-Scan — Market Regime &amp; Exits
+                Live — Market Regime numbers
               </h2>
               <p className="text-xs text-text-tertiary mt-1">
-                Same controls as Paper Auto-Scan, stored separately. Prefer toggling
-                via Live Rules; fields below apply when mirror is off and the
-                matching rule is off.
+                Same layout as Paper. Turn regime / entry-connected on or off under{" "}
+                <button
+                  type="button"
+                  className="underline font-medium text-emerald-900"
+                  onClick={() => setActiveTab("live-rules")}
+                >
+                  Live Rules
+                </button>
+                . Optional: reuse Paper numbers via mirror.
               </p>
             </div>
 
@@ -1845,62 +1866,16 @@ function SettingsContent() {
               </label>
               <div>
                 <p className="text-sm font-medium text-text-primary">
-                  Use same automation as Paper tab
+                  Use same automation numbers as Paper
                 </p>
                 <p className="text-xs text-text-tertiary">
-                  Off by default so live stays independent while you experiment on paper.
+                  Off by default — live keeps its own ADX / RSI / risk % values.
                 </p>
               </div>
             </div>
 
             {!settings.liveTrading.mirrorPaperAutomation && (
               <div className="grid gap-4 sm:grid-cols-2 border-t border-emerald-200 pt-4">
-                <div className="flex items-center gap-3 sm:col-span-2">
-                  <label className="relative inline-flex cursor-pointer items-center">
-                    <input
-                      type="checkbox"
-                      checked={settings.liveTrading.enableRegimeWeighting}
-                      onChange={(e) =>
-                        updateSettings("liveTrading", {
-                          enableRegimeWeighting: e.target.checked,
-                        })
-                      }
-                      className="peer sr-only"
-                    />
-                    <div className="h-5 w-9 rounded-full bg-bg-tertiary peer-checked:bg-emerald-600 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white peer-checked:after:translate-x-full" />
-                  </label>
-                  <div>
-                    <p className="text-sm font-medium text-text-primary">
-                      Regime-weighted buys
-                    </p>
-                    <p className="text-xs text-text-tertiary">
-                      ADX regime weighting for live entries (also on Live Rules).
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 sm:col-span-2">
-                  <label className="relative inline-flex cursor-pointer items-center">
-                    <input
-                      type="checkbox"
-                      checked={settings.liveTrading.enableEntryConnectedExits}
-                      onChange={(e) =>
-                        updateSettings("liveTrading", {
-                          enableEntryConnectedExits: e.target.checked,
-                        })
-                      }
-                      className="peer sr-only"
-                    />
-                    <div className="h-5 w-9 rounded-full bg-bg-tertiary peer-checked:bg-emerald-600 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white peer-checked:after:translate-x-full" />
-                  </label>
-                  <div>
-                    <p className="text-sm font-medium text-text-primary">
-                      Entry-connected strategy sells
-                    </p>
-                    <p className="text-xs text-text-tertiary">
-                      Only count sells compatible with how the live position was opened.
-                    </p>
-                  </div>
-                </div>
                 <div>
                   <label className="block text-xs font-medium text-text-secondary mb-1.5">
                     ADX regime threshold
@@ -1942,7 +1917,7 @@ function SettingsContent() {
             )}
           </section>
 
-          {/* ── Live Auto-Scan — Risk (mirrors paper risk card) ─────────── */}
+          {/* ── Live Risk numbers (same layout as Paper) ─────────── */}
           <section className="card border-emerald-200">
             <div className="flex items-center gap-3 mb-5">
               <div className="rounded-lg bg-emerald-100 p-2">
@@ -1950,66 +1925,25 @@ function SettingsContent() {
               </div>
               <div>
                 <h2 className="text-lg font-semibold text-text-primary">
-                  Live Auto-Scan — Risk &amp; Strategy Exits
+                  Live — Risk &amp; Strategy Exits
                 </h2>
                 <p className="text-xs text-text-secondary">
-                  Same layout as paper risk — values are live-only. Live Rules basic
-                  exits (−4% stop / +2% &amp; +5% trailing) override these when that
-                  rule is on.
+                  Same fields as Paper. Strategy SELL on/off is only under{" "}
+                  <button
+                    type="button"
+                    className="underline font-medium text-emerald-900"
+                    onClick={() => setActiveTab("live-rules")}
+                  >
+                    Live Rules
+                  </button>
+                  . Rebuy cooldown minutes are shared with Paper.
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5">
-              <div className="flex items-center justify-between rounded-lg bg-bg-tertiary p-4">
-                <div>
-                  <p className="text-sm font-medium text-text-primary">
-                    Auto trailing stop
-                  </p>
-                  <p className="text-xs text-text-tertiary">
-                    Stage 1 ~+2% · stage 2 +
-                    {settings.liveTrading.takeProfitPercent}% (no hard take-profit).
-                    Hard stop is −{settings.liveTrading.stopLossPercent}%.
-                  </p>
-                </div>
-                <label className="relative inline-flex cursor-pointer items-center">
-                  <input
-                    type="checkbox"
-                    checked={settings.liveTrading.autoTrailingStop}
-                    onChange={(e) =>
-                      updateSettings("liveTrading", {
-                        autoTrailingStop: e.target.checked,
-                      })
-                    }
-                    className="peer sr-only"
-                  />
-                  <div className="h-5 w-9 rounded-full bg-bg-hover peer-checked:bg-emerald-600 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white peer-checked:after:translate-x-full" />
-                </label>
-              </div>
-              <div className="flex items-center justify-between rounded-lg bg-bg-tertiary p-4">
-                <div>
-                  <p className="text-sm font-medium text-text-primary">
-                    Strategy SELL signals
-                  </p>
-                  <p className="text-xs text-text-tertiary">
-                    Off when Live Rules ignore strategy sells (default)
-                  </p>
-                </div>
-                <label className="relative inline-flex cursor-pointer items-center">
-                  <input
-                    type="checkbox"
-                    checked={settings.liveTrading.enableStrategySellSignals}
-                    onChange={(e) =>
-                      updateSettings("liveTrading", {
-                        enableStrategySellSignals: e.target.checked,
-                      })
-                    }
-                    className="peer sr-only"
-                  />
-                  <div className="h-5 w-9 rounded-full bg-bg-hover peer-checked:bg-emerald-600 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white peer-checked:after:translate-x-full" />
-                </label>
-              </div>
-            </div>
+            <p className="mb-4 text-xs text-text-tertiary rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2">
+              Set % to 0 to disable a level. No duplicate toggles for the same control.
+            </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
               <div>
@@ -2029,7 +1963,7 @@ function SettingsContent() {
                   className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
                 <p className="text-xs text-text-tertiary mt-1">
-                  Hard stop from entry. Edit freely — no rule toggle overrides this.
+                  Hard stop from entry (0 = off).
                 </p>
               </div>
               <div>
@@ -2156,6 +2090,69 @@ function SettingsContent() {
                   }
                   className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                  Rebuy Cooldown (minutes)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={15}
+                  value={settings.riskManagement.rebuyCooldownMinutes}
+                  onChange={(e) =>
+                    updateSettings("riskManagement", {
+                      rebuyCooldownMinutes: Math.max(0, Number(e.target.value) || 0),
+                    })
+                  }
+                  className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                />
+                <p className="text-xs text-text-tertiary mt-1">
+                  Shared with Paper (default 240 = 4h). Clear-locks rule must stay off.
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                  Max Round-Trips / Symbol / Day
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={settings.riskManagement.maxRoundTripsPerSymbolPerDay}
+                  onChange={(e) =>
+                    updateSettings("riskManagement", {
+                      maxRoundTripsPerSymbolPerDay: Math.max(
+                        1,
+                        Number(e.target.value) || 1
+                      ),
+                    })
+                  }
+                  className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                />
+              </div>
+              <div className="flex items-center gap-3 sm:col-span-2">
+                <label className="relative inline-flex cursor-pointer items-center">
+                  <input
+                    type="checkbox"
+                    checked={settings.riskManagement.noSameDayRebuyAfterSell}
+                    onChange={(e) =>
+                      updateSettings("riskManagement", {
+                        noSameDayRebuyAfterSell: e.target.checked,
+                      })
+                    }
+                    className="peer sr-only"
+                  />
+                  <div className="h-5 w-9 rounded-full bg-bg-tertiary peer-checked:bg-emerald-600 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all peer-checked:after:translate-x-full" />
+                </label>
+                <div>
+                  <p className="text-sm font-medium text-text-primary">
+                    No same-day rebuy after sell
+                  </p>
+                  <p className="text-xs text-text-tertiary">
+                    Shared with Paper — blocks rebuying a sold symbol until tomorrow.
+                  </p>
+                </div>
               </div>
             </div>
           </section>
@@ -2456,71 +2453,26 @@ function SettingsContent() {
         </div>
       </section>
 
-      {/* ── Market Regime & Entry-Connected Exits (paper auto-scan) ─────── */}
+      {/* ── Market Regime numbers (toggles live under Paper Rules) ─────── */}
       <section className="rounded-xl border border-sky-200 bg-sky-50/80 p-4 sm:p-6 space-y-4">
         <div>
           <h2 className="text-base font-semibold text-text-primary">
-            Paper Auto-Scan — Market Regime &amp; Exits
+            Paper — Market Regime numbers
           </h2>
           <p className="text-xs text-text-tertiary mt-1">
-            Index ADX (^NSEI) weights buy strategies. Entry-connected exits only count sell
-            signals compatible with how the position was opened. Your stop loss and{" "}
-            {settings.riskManagement.takeProfitPercent}% min-profit gate for strategy sells
-            are unchanged.
+            Turn regime weighting / entry-connected exits on or off under{" "}
+            <button
+              type="button"
+              className="underline font-medium text-sky-900"
+              onClick={() => setActiveTab("rules")}
+            >
+              Paper Rules
+            </button>
+            . Edit thresholds here only — no duplicate toggles.
           </p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="flex items-center gap-3 sm:col-span-2">
-            <label className="relative inline-flex cursor-pointer items-center">
-              <input
-                type="checkbox"
-                checked={settings.marketRegime.enableRegimeWeighting}
-                onChange={(e) =>
-                  updateSettings("marketRegime", {
-                    enableRegimeWeighting: e.target.checked,
-                  })
-                }
-                className="peer sr-only"
-              />
-              <div className="h-5 w-9 rounded-full bg-bg-tertiary peer-checked:bg-accent peer-focus:ring-2 peer-focus:ring-accent/30 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all peer-checked:after:translate-x-full" />
-            </label>
-            <div>
-              <p className="text-sm font-medium text-text-primary">
-                Regime-weighted buys
-              </p>
-              <p className="text-xs text-text-tertiary">
-                ADX &gt; threshold → favor trend/momentum entries; ADX ≤ threshold → favor
-                mean reversion. Stock universe (Top 100 vs Nifty 50) is unchanged.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 sm:col-span-2">
-            <label className="relative inline-flex cursor-pointer items-center">
-              <input
-                type="checkbox"
-                checked={settings.marketRegime.enableEntryConnectedExits}
-                onChange={(e) =>
-                  updateSettings("marketRegime", {
-                    enableEntryConnectedExits: e.target.checked,
-                  })
-                }
-                className="peer sr-only"
-              />
-              <div className="h-5 w-9 rounded-full bg-bg-tertiary peer-checked:bg-accent peer-focus:ring-2 peer-focus:ring-accent/30 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all peer-checked:after:translate-x-full" />
-            </label>
-            <div>
-              <p className="text-sm font-medium text-text-primary">
-                Entry-connected strategy sells
-              </p>
-              <p className="text-xs text-text-tertiary">
-                Momentum breakout positions ignore incompatible sells (e.g. BB reversion).
-                RSI exhaustion uses a higher overbought bar on momentum entries.
-              </p>
-            </div>
-          </div>
-
           <div>
             <label className="block text-xs font-medium text-text-secondary mb-1.5">
               ADX regime threshold
@@ -2576,52 +2528,26 @@ function SettingsContent() {
           </div>
           <div>
             <h2 className="text-lg font-semibold text-text-primary">
-              Paper Auto-Scan — Risk &amp; Strategy Exits
+              Paper — Risk &amp; Strategy Exits
             </h2>
             <p className="text-xs text-text-secondary">
-              Stop-loss on losses; trailing stop after min profit; strategy sells after{" "}
-              {settings.riskManagement.takeProfitPercent}% gate (paper cron only)
+              Same field layout as Live. Numbers here; on/off gates under Paper Rules.
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5">
-          {[
-            {
-              key: "autoStopLoss" as const,
-              label: "Auto Stop Loss",
-              desc: `Sell when loss reaches ${settings.riskManagement.stopLossPercent}%`,
-            },
-            {
-              key: "autoTakeProfit" as const,
-              label: "Stage-2 trailing at take-profit %",
-              desc: `When peak reaches ${settings.riskManagement.takeProfitPercent}%, use stage-2 trail (no hard +${settings.riskManagement.takeProfitPercent}% exit)`,
-            },
-          ].map((item) => (
-            <div
-              key={item.key}
-              className="flex items-center justify-between rounded-lg bg-bg-tertiary p-4"
-            >
-              <div>
-                <p className="text-sm font-medium text-text-primary">{item.label}</p>
-                <p className="text-xs text-text-tertiary">{item.desc}</p>
-              </div>
-              <label className="relative inline-flex cursor-pointer items-center">
-                <input
-                  type="checkbox"
-                  checked={settings.riskManagement[item.key]}
-                  onChange={(e) =>
-                    updateSettings("riskManagement", {
-                      [item.key]: e.target.checked,
-                    })
-                  }
-                  className="peer sr-only"
-                />
-                <div className="h-5 w-9 rounded-full bg-bg-hover peer-checked:bg-accent peer-focus:ring-2 peer-focus:ring-accent/30 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all peer-checked:after:translate-x-full" />
-              </label>
-            </div>
-          ))}
-        </div>
+        <p className="mb-4 text-xs text-text-tertiary rounded-lg border border-sky-200 bg-sky-50 px-3 py-2">
+          Stop / trail use the % fields below (set 0 to disable a level). Strategy SELL
+          on/off is only under{" "}
+          <button
+            type="button"
+            className="underline font-medium text-sky-900"
+            onClick={() => setActiveTab("rules")}
+          >
+            Paper Rules → Ignore strategy SELL
+          </button>
+          .
+        </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           <div>
@@ -2636,12 +2562,13 @@ function SettingsContent() {
               onChange={(e) =>
                 updateSettings("riskManagement", {
                   stopLossPercent: Number(e.target.value),
+                  autoStopLoss: Number(e.target.value) > 0,
                 })
               }
               className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
             <p className="text-xs text-text-tertiary mt-1">
-              Hard stop from entry. Edit freely — no rule toggle overrides this.
+              Hard stop from entry (0 = off).
             </p>
           </div>
 
@@ -2657,10 +2584,14 @@ function SettingsContent() {
               onChange={(e) =>
                 updateSettings("riskManagement", {
                   takeProfitPercent: Number(e.target.value),
+                  autoTakeProfit: Number(e.target.value) > 0,
                 })
               }
               className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
+            <p className="text-xs text-text-tertiary mt-1">
+              Stage-2 trail arms at this peak % (0 = stage-1 only).
+            </p>
           </div>
 
           <div>
@@ -2789,31 +2720,6 @@ function SettingsContent() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 sm:col-span-2">
-            <label className="relative inline-flex cursor-pointer items-center">
-              <input
-                type="checkbox"
-                checked={settings.riskManagement.enableStrategySellSignals}
-                onChange={(e) =>
-                  updateSettings("riskManagement", {
-                    enableStrategySellSignals: e.target.checked,
-                  })
-                }
-                className="peer sr-only"
-              />
-              <div className="h-5 w-9 rounded-full bg-bg-tertiary peer-checked:bg-accent peer-focus:ring-2 peer-focus:ring-accent/30 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all peer-checked:after:translate-x-full" />
-            </label>
-            <div>
-              <p className="text-sm font-medium text-text-primary">
-                Strategy SELL signals (paper)
-              </p>
-              <p className="text-xs text-text-tertiary">
-                Buys run first each scan. Sells only on held positions after min-hold and min profit %.
-                Weak single-signal sells are ignored — trailing stop protects gains until more strategies agree.
-              </p>
-            </div>
-          </div>
-
           <div>
             <label className="block text-xs font-medium text-text-secondary mb-1.5">
               Min Hold Before Strategy Sell (minutes)
@@ -2862,70 +2768,45 @@ function SettingsContent() {
             </p>
           </div>
 
-          <div className="flex items-center gap-3 sm:col-span-2">
-            <label className="relative inline-flex cursor-pointer items-center">
-              <input
-                type="checkbox"
-                checked={settings.riskManagement.autoTrailingStop}
-                onChange={(e) =>
-                  updateSettings("riskManagement", {
-                    autoTrailingStop: e.target.checked,
-                  })
-                }
-                className="peer sr-only"
-              />
-              <div className="h-5 w-9 rounded-full bg-bg-tertiary peer-checked:bg-accent peer-focus:ring-2 peer-focus:ring-accent/30 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all peer-checked:after:translate-x-full" />
+          <div>
+            <label className="block text-xs font-medium text-text-secondary mb-1.5">
+              Stage-1 trail distance from peak (%)
             </label>
-            <div>
-              <p className="text-sm font-medium text-text-primary">Trailing stop-loss</p>
-              <p className="text-xs text-text-tertiary">
-                Stage 1 after ~+2% peak; stage 2 after +
-                {settings.riskManagement.takeProfitPercent}% peak — exit when price falls the trail % from peak (no hard take-profit sell). Hard stop is −{settings.riskManagement.stopLossPercent}%.
-              </p>
-            </div>
+            <input
+              type="number"
+              min={0}
+              step={0.5}
+              value={settings.riskManagement.trailingStopPercent}
+              onChange={(e) =>
+                updateSettings("riskManagement", {
+                  trailingStopPercent: Number(e.target.value),
+                  autoTrailingStop: Number(e.target.value) > 0,
+                })
+              }
+              className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+            />
+            <p className="text-xs text-text-tertiary mt-1">
+              Arms after ~+2% peak. 0 = trailing off.
+            </p>
           </div>
 
-          {settings.riskManagement.autoTrailingStop && (
-            <>
-              <div>
-                <label className="block text-xs font-medium text-text-secondary mb-1.5">
-                  Stage-1 trail distance from peak (%)
-                </label>
-                <input
-                  type="number"
-                  min={0.5}
-                  step={0.5}
-                  value={settings.riskManagement.trailingStopPercent}
-                  onChange={(e) =>
-                    updateSettings("riskManagement", {
-                      trailingStopPercent: Math.max(0.5, Number(e.target.value) || 2),
-                    })
-                  }
-                  className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-text-secondary mb-1.5">
-                  Stage-2 trail after +{settings.riskManagement.takeProfitPercent}% (%)
-                </label>
-                <input
-                  type="number"
-                  min={0.5}
-                  step={0.5}
-                  value={settings.riskManagement.trailingStopAfterTargetPercent}
-                  onChange={(e) =>
-                    updateSettings("riskManagement", {
-                      trailingStopAfterTargetPercent: Math.max(
-                        0.5,
-                        Number(e.target.value) || 2
-                      ),
-                    })
-                  }
-                  className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-                />
-              </div>
-            </>
-          )}
+          <div>
+            <label className="block text-xs font-medium text-text-secondary mb-1.5">
+              Stage-2 trail distance from peak (%)
+            </label>
+            <input
+              type="number"
+              min={0}
+              step={0.5}
+              value={settings.riskManagement.trailingStopAfterTargetPercent}
+              onChange={(e) =>
+                updateSettings("riskManagement", {
+                  trailingStopAfterTargetPercent: Number(e.target.value),
+                })
+              }
+              className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+            />
+          </div>
 
           <div>
             <label className="block text-xs font-medium text-text-secondary mb-1.5">

@@ -31,7 +31,7 @@ export const PAPER_RULE_CATALOG: PaperRuleDefinition[] = [
     category: "Exits",
     label: "Ignore strategy SELL signals",
     description:
-      "Paper exits only via stop/trailing (and MIS square-off). Strategy SELL signals do not close positions. Turn off to allow strategy sells from Risk settings.",
+      "When on, exits only via stop/trailing (and MIS square-off) — not strategy SELL signals. Turn off to allow strategy sells. This is the only on/off for strategy sells (no duplicate on the Paper Trading tab).",
     defaultOn: true,
   },
   {

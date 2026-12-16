@@ -41,11 +41,11 @@ const TABS: {
 export default function LiveTabBar({ active, onChange, counts }: LiveTabBarProps) {
   return (
     <nav
-      className="sticky top-0 z-20 -mx-1 px-1 py-2 mb-4 bg-bg-primary/95 backdrop-blur-sm border-b border-emerald-200/60 md:static md:mx-0 md:px-0 md:py-0 md:mb-6 md:border-0 md:bg-transparent md:backdrop-blur-none"
+      className="sticky top-0 z-20 -mx-4 px-4 py-2 mb-4 bg-bg-primary/95 backdrop-blur-sm border-b border-emerald-200/60 md:static md:mx-0 md:px-0 md:py-0 md:mb-6 md:border-0 md:bg-transparent md:backdrop-blur-none"
       aria-label="Live trading sections"
     >
       <div
-        className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 md:flex md:flex-wrap md:gap-1.5"
+        className="grid grid-cols-2 gap-1.5 xs:grid-cols-3 sm:grid-cols-3 md:flex md:flex-wrap md:gap-1.5"
         role="tablist"
       >
         {TABS.map((tab) => {
