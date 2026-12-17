@@ -171,6 +171,25 @@ interface AccountFunds {
   openingBalance: number;
 }
 
+const DHAN_ID_PREFIX = "dhan:";
+
+function dhanAccountId(clientId: string): string {
+  return `${DHAN_ID_PREFIX}${clientId}`;
+}
+
+function isDhanAccountId(id: string): boolean {
+  return id.startsWith(DHAN_ID_PREFIX);
+}
+
+function looksLikeDhanFill(o: {
+  strategyName?: string;
+  reason?: string;
+  status?: string;
+}): boolean {
+  const blob = `${o.strategyName || ""} ${o.reason || ""} ${o.status || ""}`;
+  return /dhan/i.test(blob);
+}
+
 const STOCK_LIST: { symbol: string; name: string }[] = [
   { symbol: "RELIANCE", name: "Reliance Industries" },
   { symbol: "TCS", name: "Tata Consultancy Services" },
@@ -274,6 +293,12 @@ function LiveTradingContent() {
   const selectedAccount = accounts.find((a) => a.kiteUserId === selectedAccountId);
   const connectedAccounts = accounts.filter((a) => a.connected);
   const selectedFunds = selectedAccountId ? accountFunds[selectedAccountId] : undefined;
+  const isDhanSelected = isDhanAccountId(selectedAccountId);
+  const brokerLabel = isDhanSelected
+    ? "Dhan"
+    : selectedAccount?.broker?.toLowerCase() === "dhan"
+      ? "Dhan"
+      : "Zerodha";
 
   // Close account dropdown on outside click
   useEffect(() => {
@@ -356,29 +381,49 @@ function LiveTradingContent() {
     setLoadingAccounts(true);
     try {
       const firestoreAccounts = await getZerodhaAccounts();
-      const res = await zerodhaFetch(user, "/api/zerodha/accounts");
+      const [res, dhanRes] = await Promise.all([
+        zerodhaFetch(user, "/api/zerodha/accounts"),
+        zerodhaFetch(user, "/api/dhan/status"),
+      ]);
       const data = await res.json();
+      const dhanData = dhanRes.ok ? await dhanRes.json() : { connected: false };
       const serverAccounts: { kiteUserId: string; userName?: string; email?: string; broker?: string; connected: boolean }[] = data.accounts || [];
       const serverMap = new Map(serverAccounts.map((a) => [a.kiteUserId, a]));
 
       const merged: ConnectedAccount[] = firestoreAccounts.map((fa) => ({
         ...fa,
+        broker: fa.broker || "zerodha",
         connected: serverMap.get(fa.kiteUserId)?.connected === true,
         userName: serverMap.get(fa.kiteUserId)?.userName || fa.userName,
       }));
 
-      // Add server-only accounts
+      // Add server-only Zerodha accounts
       for (const sa of serverAccounts) {
         if (!firestoreAccounts.find((fa) => fa.kiteUserId === sa.kiteUserId)) {
           merged.push({
             kiteUserId: sa.kiteUserId,
             userName: sa.userName || "",
             email: sa.email || "",
-            broker: sa.broker || "",
+            broker: sa.broker || "zerodha",
             connectedAt: new Date().toISOString(),
             connected: sa.connected === true,
           });
         }
+      }
+
+      // Dhan appears in the same Account dropdown when a token is saved
+      const dhanClientId = String(dhanData.clientId || "").trim();
+      if (dhanClientId || dhanData.connected) {
+        const id = dhanAccountId(dhanClientId || "saved");
+        merged.push({
+          kiteUserId: id,
+          userName: "Dhan",
+          email: "",
+          broker: "dhan",
+          connectedAt: dhanData.updatedAt || new Date().toISOString(),
+          label: dhanClientId ? `Dhan (${dhanClientId})` : "Dhan",
+          connected: dhanData.connected === true,
+        });
       }
 
       setAccounts(merged);
@@ -403,6 +448,22 @@ function LiveTradingContent() {
       const results = await Promise.all(
         accountIds.map(async (id) => {
           try {
+            if (isDhanAccountId(id)) {
+              const res = await zerodhaFetch(user, "/api/dhan/book");
+              if (!res.ok) return null;
+              const data = await res.json();
+              if (!data.connected || !data.funds) return null;
+              return {
+                id,
+                funds: {
+                  available: data.funds.available ?? 0,
+                  used: data.funds.used ?? 0,
+                  net: data.funds.net ?? data.funds.available ?? 0,
+                  openingBalance:
+                    data.funds.openingBalance ?? data.funds.available ?? 0,
+                } as AccountFunds,
+              };
+            }
             const res = await zerodhaFetch(
               user,
               `/api/zerodha/margins?accountId=${id}`
@@ -453,9 +514,18 @@ function LiveTradingContent() {
   const fetchPositions = useCallback(async () => {
     if (!selectedAccountId) return;
     try {
-      const res = await zerodhaFetch(user, `/api/zerodha/positions?${apiQuery}`);
+      const res = await zerodhaFetch(
+        user,
+        isDhanAccountId(selectedAccountId)
+          ? "/api/dhan/book"
+          : `/api/zerodha/positions?${apiQuery}`
+      );
       if (!res.ok) return;
       const data = await res.json();
+      if (isDhanAccountId(selectedAccountId) && data.connected === false) {
+        setPositions([]);
+        return;
+      }
       const mapped: Position[] = (data.positions?.net || []).map((p: any) => {
         const ltp = Number(p.last_price) || 0;
         const close = Number(p.close_price) || 0;
@@ -479,8 +549,12 @@ function LiveTradingContent() {
   const fetchOrders = useCallback(async () => {
     if (!selectedAccountId) return;
     try {
+      const dhanSelected = isDhanAccountId(selectedAccountId);
       const [res, liveFsRaw, strategies] = await Promise.all([
-        zerodhaFetch(user, `/api/zerodha/orders?${apiQuery}`),
+        zerodhaFetch(
+          user,
+          dhanSelected ? "/api/dhan/book" : `/api/zerodha/orders?${apiQuery}`
+        ),
         // Dedicated LIVE query — paper fills must not crowd out older live history.
         getFirestoreLiveOrders(2000).catch(() =>
           getFirestoreOrders(2000)
@@ -491,9 +565,15 @@ function LiveTradingContent() {
       ]);
       setStrategyNamesBySymbol(buildStrategyNamesBySymbol(strategies));
       const data = res.ok ? await res.json() : { orders: [] };
-      const liveFs = liveFsRaw.filter(
-        (o) => String(o.mode || "LIVE").toUpperCase() !== "PAPER"
-      );
+      if (dhanSelected && data.connected === false) {
+        setOrders([]);
+        return;
+      }
+      const liveFs = liveFsRaw
+        .filter((o) => String(o.mode || "LIVE").toUpperCase() !== "PAPER")
+        .filter((o) =>
+          dhanSelected ? looksLikeDhanFill(o) : !looksLikeDhanFill(o)
+        );
       const byOrderId = new Map(
         liveFs
           .filter((o) => o.orderId)
@@ -581,9 +661,18 @@ function LiveTradingContent() {
   const fetchHoldings = useCallback(async () => {
     if (!selectedAccountId) return;
     try {
-      const res = await zerodhaFetch(user, `/api/zerodha/holdings?${apiQuery}`);
+      const res = await zerodhaFetch(
+        user,
+        isDhanAccountId(selectedAccountId)
+          ? "/api/dhan/book"
+          : `/api/zerodha/holdings?${apiQuery}`
+      );
       if (!res.ok) return;
       const data = await res.json();
+      if (isDhanAccountId(selectedAccountId) && data.connected === false) {
+        setHoldings([]);
+        return;
+      }
       const mapped: Holding[] = (data.holdings || [])
         .map((h: any) => {
           const qty = Number(h.quantity) || 0;
@@ -930,7 +1019,13 @@ function LiveTradingContent() {
     if (!symbol.trim() || !quantity) return;
 
     if (!connected) {
-      setErrorMessage("Please connect to Zerodha first before placing live orders.");
+      setErrorMessage("Please connect a live broker account first.");
+      return;
+    }
+    if (isDhanSelected) {
+      setErrorMessage(
+        "Manual Place Order on this page is Zerodha-only. Algo live orders to Dhan use Settings → Active live broker (Dhan / Both)."
+      );
       return;
     }
 
@@ -1063,6 +1158,12 @@ function LiveTradingContent() {
 
   const handleSquareOffAll = async () => {
     if (!connected || positions.length === 0) return;
+    if (isDhanSelected) {
+      setErrorMessage(
+        "Square-off from this page is Zerodha-only. Close Dhan positions in the Dhan app, or via algo sells when Active live broker includes Dhan."
+      );
+      return;
+    }
     const accountLabel = selectedAccount?.label || selectedAccount?.userName || selectedAccountId;
     if (!window.confirm(`Square off all ${positions.length} position(s) on ${accountLabel}?`)) return;
 
@@ -1136,7 +1237,7 @@ function LiveTradingContent() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-800">
-              Real money · Zerodha
+              Real money · {brokerLabel}
             </p>
             <h1 className="text-2xl md:text-3xl font-bold text-emerald-950">
               Live Trading
@@ -1224,7 +1325,13 @@ function LiveTradingContent() {
           <StatCard
             label="Cash available"
             primary={formatCurrency(selectedFunds?.available ?? 0)}
-            hint={connected ? selectedAccountId || "Zerodha" : "Connect account"}
+            hint={
+              connected
+                ? isDhanSelected
+                  ? selectedAccount?.label || "Dhan"
+                  : selectedAccountId || "Zerodha"
+                : "Connect account"
+            }
             icon={IndianRupee}
             colorClass="text-text-primary"
             className="border-emerald-200 bg-white"
@@ -1276,12 +1383,20 @@ function LiveTradingContent() {
                 Loading accounts...
               </div>
             ) : connectedAccounts.length === 0 ? (
-              <a
-                href="/api/zerodha/login"
-                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded transition-colors"
-              >
-                Connect Zerodha Account
-              </a>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href="/api/zerodha/login"
+                  className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded transition-colors"
+                >
+                  Connect Zerodha
+                </a>
+                <Link
+                  href="/settings?tab=live"
+                  className="px-4 py-1.5 border border-emerald-300 bg-white text-emerald-950 font-semibold text-sm rounded hover:bg-emerald-50"
+                >
+                  Connect Dhan
+                </Link>
+              </div>
             ) : (
               <div className="relative" ref={accountDropdownRef}>
                 <button
@@ -1306,7 +1421,11 @@ function LiveTradingContent() {
                       "Select Account"}
                   </span>
                   <span className="hidden sm:inline text-xs text-text-tertiary shrink-0">
-                    ({selectedAccountId})
+                    (
+                    {isDhanSelected
+                      ? selectedAccountId.slice(DHAN_ID_PREFIX.length)
+                      : selectedAccountId}
+                    )
                   </span>
                   <ChevronDown className="h-3.5 w-3.5 text-text-tertiary shrink-0" />
                 </button>
@@ -1319,7 +1438,12 @@ function LiveTradingContent() {
                       </p>
                     </div>
                     <div className="max-h-64 overflow-y-auto">
-                      {accounts.map((account) => (
+                      {accounts.map((account) => {
+                        const isDhan = isDhanAccountId(account.kiteUserId);
+                        const idLabel = isDhan
+                          ? account.kiteUserId.slice(DHAN_ID_PREFIX.length)
+                          : account.kiteUserId;
+                        return (
                         <button
                           key={account.kiteUserId}
                           onClick={() => {
@@ -1347,10 +1471,16 @@ function LiveTradingContent() {
                           <div className="min-w-0 flex-1">
                             <p className="text-sm font-medium text-text-primary truncate">
                               {account.label || account.userName || account.kiteUserId}
+                              <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-wide text-text-tertiary">
+                                {isDhan ? "Dhan" : "Zerodha"}
+                              </span>
                             </p>
                             <p className="text-xs text-text-tertiary">
-                              {account.kiteUserId}
-                              {!account.connected && " · Session expired"}
+                              {idLabel}
+                              {!account.connected &&
+                                (isDhan
+                                  ? " · Token expired / reconnect in Settings"
+                                  : " · Session expired")}
                             </p>
                             {account.connected && accountFunds[account.kiteUserId] && (
                               <p className="text-xs text-text-primary mt-0.5 tabular-nums">
@@ -1362,7 +1492,8 @@ function LiveTradingContent() {
                             <CheckCircle2 className="h-4 w-4 text-accent shrink-0" />
                           )}
                         </button>
-                      ))}
+                        );
+                      })}
                     </div>
                     <div className="p-2 border-t border-border/50">
                       <a
@@ -1370,15 +1501,15 @@ function LiveTradingContent() {
                         className="flex items-center gap-2 w-full px-3 py-2 text-sm text-accent hover:bg-accent-muted rounded transition-colors"
                       >
                         <Plus className="h-3.5 w-3.5" />
-                        Add Another Account
+                        Add Zerodha account
                       </a>
-                      <a
-                        href="/settings"
+                      <Link
+                        href="/settings?tab=live"
                         className="flex items-center gap-2 w-full px-3 py-2 text-sm text-text-secondary hover:bg-bg-tertiary/50 rounded transition-colors"
                       >
                         <SettingsIcon className="h-3.5 w-3.5" />
-                        Manage Accounts
-                      </a>
+                        Dhan token / Manage
+                      </Link>
                     </div>
                   </div>
                 )}
@@ -1544,7 +1675,8 @@ function LiveTradingContent() {
                 <p className="text-xs leading-relaxed text-text-secondary">
                   This will place{" "}
                   <span className="font-semibold text-red-400">REAL</span> orders on
-                  Zerodha. Use with caution.
+                  Zerodha (manual ticket). Dhan algo fills use Active live broker
+                  in Settings.
                 </p>
               </div>
 
@@ -1874,7 +2006,11 @@ function LiveTradingContent() {
                         <Inbox className="h-10 w-10 mb-3 text-text-tertiary" />
                         <p className="text-sm">No open positions.</p>
                         <p className="text-xs text-text-tertiary mt-1">
-                          {connected ? "Place an order to see positions here." : "Connect a Zerodha account to view positions."}
+                          {connected
+                            ? isDhanSelected
+                              ? "No day positions on Dhan right now."
+                              : "Place an order to see positions here."
+                            : "Connect Zerodha or Dhan to view positions."}
                         </p>
                       </div>
                     ) : (
@@ -2295,7 +2431,7 @@ function LiveTradingContent() {
                         <p className="text-xs text-text-tertiary mt-1">
                           {connected
                             ? "You don't have any holdings in this account."
-                            : "Connect a Zerodha account to view holdings."}
+                            : "Connect Zerodha or Dhan to view holdings."}
                         </p>
                       </div>
                     ) : (

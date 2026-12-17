@@ -4,8 +4,13 @@ const path = require("path");
 
 const host = process.env.VPS_HOST || "77.216.190.158";
 const password = process.env.VPS_PASS;
-if (!password) {
-  console.error("VPS_PASS required");
+const keyPath = process.env.VPS_KEY_PATH;
+if (!password && !keyPath) {
+  console.error("VPS_PASS or VPS_KEY_PATH required");
+  process.exit(1);
+}
+if (keyPath && !fs.existsSync(keyPath)) {
+  console.error("VPS_KEY_PATH not found:", keyPath);
   process.exit(1);
 }
 
@@ -81,4 +86,11 @@ conn
     console.error(e);
     process.exit(1);
   })
-  .connect({ host, username: "root", password, readyTimeout: 30000 });
+  .connect({
+    host,
+    username: "root",
+    password: password || undefined,
+    privateKey: keyPath ? fs.readFileSync(keyPath) : undefined,
+    tryKeyboard: Boolean(password),
+    readyTimeout: 30000,
+  });

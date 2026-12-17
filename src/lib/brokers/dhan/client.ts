@@ -83,6 +83,114 @@ export async function dhanGetProfile(
   return { ok: true, clientId: creds.clientId };
 }
 
+export interface DhanFundLimits {
+  available: number;
+  used: number;
+  net: number;
+  openingBalance: number;
+  withdrawable: number;
+}
+
+/** Cash / margin snapshot from GET /fundlimit. */
+export async function dhanGetFundLimits(
+  creds: DhanCredentials
+): Promise<{ ok: boolean; funds?: DhanFundLimits; message?: string }> {
+  const res = await dhanFetch<Record<string, unknown>>(creds, "/fundlimit");
+  if (!res.ok || !res.data) {
+    return {
+      ok: false,
+      message:
+        (res.data as { errorMessage?: string } | null)?.errorMessage ||
+        `Dhan fundlimit failed (HTTP ${res.status})`,
+    };
+  }
+  const row = res.data;
+  const available = num(
+    row.availabelBalance ?? row.availableBalance ?? row.withdrawableBalance
+  );
+  const used = num(row.utilizedAmount);
+  const openingBalance = num(row.sodLimit) || available + used;
+  const withdrawable = num(row.withdrawableBalance) || available;
+  return {
+    ok: true,
+    funds: {
+      available,
+      used,
+      net: available,
+      openingBalance,
+      withdrawable,
+    },
+  };
+}
+
+export interface DhanOrderRow {
+  orderId: string;
+  time: string;
+  symbol: string;
+  exchange: string;
+  orderType: string;
+  side: string;
+  qty: number;
+  filledQty: number;
+  price: number;
+  status: string;
+  product: string;
+  tag?: string;
+}
+
+/** Day order book from GET /orders (best-effort field mapping). */
+export async function dhanListOrders(
+  creds: DhanCredentials
+): Promise<DhanOrderRow[]> {
+  const res = await dhanFetch<unknown>(creds, "/orders");
+  if (!res.ok) return [];
+  const list = Array.isArray(res.data)
+    ? res.data
+    : Array.isArray((res.data as { data?: unknown })?.data)
+      ? ((res.data as { data: unknown[] }).data)
+      : [];
+  const out: DhanOrderRow[] = [];
+  for (const row of list) {
+    const o = row as Record<string, unknown>;
+    const symbol = symbolFromRow(o);
+    if (!symbol) continue;
+    const side = String(o.transactionType || o.transaction_type || "")
+      .toUpperCase()
+      .includes("SELL")
+      ? "SELL"
+      : "BUY";
+    const filledQty = Math.floor(
+      num(o.filledQty ?? o.filled_quantity ?? o.tradedQty)
+    );
+    const qty = Math.floor(num(o.quantity ?? o.qty)) || filledQty;
+    out.push({
+      orderId: String(o.orderId || o.order_id || ""),
+      time: String(
+        o.createTime ||
+          o.updateTime ||
+          o.exchangeTime ||
+          o.order_timestamp ||
+          ""
+      ),
+      symbol,
+      exchange: String(o.exchangeSegment || o.exchange || "NSE_EQ").includes(
+        "BSE"
+      )
+        ? "BSE"
+        : "NSE",
+      orderType: String(o.orderType || o.order_type || "MARKET").toUpperCase(),
+      side,
+      qty,
+      filledQty: filledQty || qty,
+      price: num(o.averageTradedPrice ?? o.price ?? o.averagePrice),
+      status: String(o.orderStatus || o.status || "COMPLETE").toUpperCase(),
+      product: productFromDhan(o.productType ?? o.product),
+      tag: o.correlationId ? String(o.correlationId) : undefined,
+    });
+  }
+  return out;
+}
+
 export async function dhanGetHoldings(
   creds: DhanCredentials
 ): Promise<BrokerLotLike[]> {
