@@ -7,6 +7,10 @@ import {
   exchangeToDhanSegment,
   resolveDhanSecurityId,
 } from "@/lib/brokers/dhan/instruments";
+import {
+  isDhanProxyConfigured,
+  placeOrderViaDhanProxy,
+} from "@/lib/brokers/dhan/place-order-proxy";
 
 const DHAN_API_BASE = "https://api.dhan.co/v2";
 
@@ -293,6 +297,30 @@ export async function dhanPlaceMarketOrder(
       ? { price: input.price }
       : { price: 0 }),
   };
+
+  // From Vercel, orders must exit Contabo's whitelisted static IP.
+  if (isDhanProxyConfigured()) {
+    const proxied = await placeOrderViaDhanProxy({
+      clientId: creds.clientId,
+      accessToken: creds.accessToken,
+      order: body,
+    });
+    if (!proxied.ok) {
+      return {
+        ok: false,
+        broker: "dhan",
+        message: proxied.message || "Dhan proxy order failed",
+      };
+    }
+    return {
+      ok: true,
+      broker: "dhan",
+      orderId: proxied.orderId,
+      message: proxied.orderId
+        ? `Dhan order ${proxied.orderId}`
+        : "Dhan order placed",
+    };
+  }
 
   const res = await dhanFetch<Record<string, unknown>>(creds, "/orders", {
     method: "POST",
