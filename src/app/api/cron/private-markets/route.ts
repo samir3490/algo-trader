@@ -47,7 +47,6 @@ export async function GET(request: NextRequest) {
         ipo: snap.items.filter((i) => i.kind === "ipo").length,
         unlisted: snap.items.filter((i) => i.kind === "unlisted").length,
         lvx: snap.items.filter((i) => i.kind === "lvx").length,
-        news: snap.items.filter((i) => i.kind === "news").length,
       },
     });
   } catch (e) {

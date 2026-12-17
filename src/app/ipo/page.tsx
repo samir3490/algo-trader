@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Building2,
   ExternalLink,
@@ -24,20 +24,32 @@ const FILTERS: { key: FilterKey; label: string }[] = [
   { key: "ipo", label: "IPO" },
   { key: "unlisted", label: "Unlisted" },
   { key: "lvx", label: "LVX" },
-  { key: "news", label: "News" },
 ];
 
 function strengthClass(label: StrengthLabel): string {
-  if (label === "Strong") return "bg-emerald-500/15 text-emerald-400";
-  if (label === "Watch") return "bg-amber-500/15 text-amber-400";
-  return "bg-rose-500/15 text-rose-400";
+  if (label === "Strong")
+    return "bg-emerald-950/40 text-emerald-300 ring-1 ring-emerald-700/50";
+  if (label === "Watch")
+    return "bg-amber-950/35 text-amber-200 ring-1 ring-amber-700/40";
+  return "bg-rose-950/35 text-rose-200 ring-1 ring-rose-800/40";
 }
 
 function kindClass(kind: string): string {
-  if (kind === "ipo") return "bg-sky-500/15 text-sky-400";
-  if (kind === "unlisted") return "bg-violet-500/15 text-violet-400";
-  if (kind === "lvx") return "bg-fuchsia-500/15 text-fuchsia-400";
-  return "bg-slate-500/15 text-slate-400";
+  if (kind === "ipo")
+    return "bg-slate-800 text-sky-200 ring-1 ring-sky-800/60";
+  if (kind === "unlisted")
+    return "bg-slate-800 text-violet-200 ring-1 ring-violet-800/60";
+  return "bg-slate-800 text-fuchsia-200 ring-1 ring-fuchsia-800/60";
+}
+
+function fmtNum(n?: number, digits = 1): string {
+  if (n == null || !Number.isFinite(n)) return "—";
+  return n.toFixed(digits);
+}
+
+function fmtCr(n?: number): string {
+  if (n == null || !Number.isFinite(n)) return "—";
+  return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })} Cr`;
 }
 
 export default function IpoPage() {
@@ -59,10 +71,7 @@ export default function IpoPage() {
       const params = new URLSearchParams();
       if (filter !== "all") params.set("kind", filter);
       if (q.trim()) params.set("q", q.trim());
-      const res = await zerodhaFetch(
-        user,
-        `/api/ipo?${params.toString()}`
-      );
+      const res = await zerodhaFetch(user, `/api/ipo?${params.toString()}`);
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "Failed to load");
@@ -86,27 +95,19 @@ export default function IpoPage() {
     void load();
   }, [load]);
 
-  const counts = useMemo(() => {
-    const c = { all: items.length, ipo: 0, unlisted: 0, lvx: 0, news: 0 };
-    // When filtered, all = current list; for chip counts refetch would be needed —
-    // show current list size on All and kind-specific when filtered.
-    for (const i of items) {
-      if (i.kind in c) (c as Record<string, number>)[i.kind] += 1;
-    }
-    return c;
-  }, [items]);
-
   return (
-    <div className="space-y-6 p-4 md:p-6 max-w-7xl mx-auto">
+    <div className="mx-auto max-w-7xl space-y-5 p-4 md:p-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="flex items-center gap-2 text-text-primary">
-            <Building2 className="h-6 w-6 text-accent" />
-            <h1 className="text-xl font-semibold tracking-tight">IPO &amp; Private Markets</h1>
+          <div className="flex items-center gap-2 text-slate-100">
+            <Building2 className="h-6 w-6 text-amber-400/90" />
+            <h1 className="text-xl font-semibold tracking-tight text-slate-50">
+              IPO &amp; Private Markets
+            </h1>
           </div>
-          <p className="mt-1 text-sm text-text-secondary max-w-2xl">
-            Research-only view of IPOs (NSE), unlisted indicative quotes (UnlistedZone),
-            LVX deals (via Cursor MCP sync), and INC42 context. Not advice — no apply or invest from this app.
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-400">
+            Research-only. IPOs with GMP/P/E from InvestorGain + NSE demand;
+            unlisted with ROE/P/B/PAT from UnlistedZone. GMP is unofficial — not advice.
           </p>
         </div>
         <button
@@ -117,11 +118,11 @@ export default function IpoPage() {
             try {
               await zerodhaFetch(user, "/api/ipo/refresh", { method: "POST" });
             } catch {
-              /* still reload cache */
+              /* still reload */
             }
             await load();
           }}
-          className="inline-flex items-center gap-2 rounded-lg border border-border bg-bg-secondary px-3 py-2 text-sm text-text-primary hover:bg-bg-hover"
+          className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800 hover:text-slate-50"
         >
           {refreshing ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -132,15 +133,13 @@ export default function IpoPage() {
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 text-xs text-text-tertiary">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
         {fetchedAt && (
           <span>Updated {formatDateTimeCompactIST(fetchedAt)} IST</span>
         )}
-        {sources.length > 0 && (
-          <span>· Sources: {sources.join(", ")}</span>
-        )}
+        {sources.length > 0 && <span>Sources: {sources.join(", ")}</span>}
         {errors.length > 0 && (
-          <span className="text-amber-400">· {errors[0]}</span>
+          <span className="text-amber-400/90">{errors[0]}</span>
         )}
       </div>
 
@@ -152,73 +151,65 @@ export default function IpoPage() {
               type="button"
               onClick={() => setFilter(f.key)}
               className={cn(
-                "rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
+                "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
                 filter === f.key
-                  ? "bg-accent text-white"
-                  : "bg-bg-secondary text-text-secondary hover:bg-bg-hover"
+                  ? "bg-slate-100 text-slate-900"
+                  : "bg-slate-900 text-slate-400 ring-1 ring-slate-700 hover:bg-slate-800 hover:text-slate-200"
               )}
             >
               {f.label}
-              {filter === f.key || f.key === "all"
-                ? ` (${f.key === "all" ? counts.all : counts[f.key as keyof typeof counts] || 0})`
-                : ""}
             </button>
           ))}
         </div>
         <div className="relative flex-1 sm:max-w-xs">
-          <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-tertiary" />
+          <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search name / symbol…"
-            className="w-full rounded-lg border border-border bg-bg-primary py-2 pl-9 pr-3 text-sm text-text-primary placeholder:text-text-tertiary focus:border-accent focus:outline-none"
+            className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pl-9 pr-3 text-sm text-slate-200 placeholder:text-slate-600 focus:border-slate-500 focus:outline-none"
           />
         </div>
       </div>
 
       {filter === "lvx" && items.length === 0 && !loading && (
-        <div className="rounded-xl border border-border bg-bg-secondary p-4 text-sm text-text-secondary">
-          <p className="font-medium text-text-primary">Connect LVX in Cursor</p>
+        <div className="rounded-xl border border-slate-700 bg-slate-900/80 p-4 text-sm text-slate-400">
+          <p className="font-medium text-slate-200">Connect LVX in Cursor</p>
           <ol className="mt-2 list-decimal space-y-1 pl-5">
             <li>
-              Ensure <code className="text-xs">.cursor/mcp.json</code> has{" "}
-              <code className="text-xs">lvx-ventures</code> →{" "}
-              <code className="text-xs">https://api.lvxventures.com/mcp/mcp</code>
+              Enable <code className="text-slate-300">lvx-ventures</code> MCP and
+              sign in
             </li>
-            <li>Customize → MCPs → enable LVX → sign in once</li>
-            <li>
-              Ask the agent to list LVX deals and sync them to this page (daily is enough)
-            </li>
+            <li>Ask the agent to sync LVX deals to this page</li>
           </ol>
         </div>
       )}
 
       {loading ? (
-        <div className="flex items-center justify-center gap-2 py-20 text-text-tertiary">
+        <div className="flex items-center justify-center gap-2 py-20 text-slate-500">
           <Loader2 className="h-5 w-5 animate-spin" />
           Loading opportunities…
         </div>
       ) : error ? (
-        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-300">
+        <div className="rounded-xl border border-rose-900/60 bg-rose-950/40 p-4 text-sm text-rose-200">
           {error}
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-xl border border-border bg-bg-secondary p-8 text-center text-sm text-text-secondary">
-          No rows yet. Daily cron fills NSE / UnlistedZone / INC42; LVX needs MCP sync.
+        <div className="rounded-xl border border-slate-700 bg-slate-900/60 p-8 text-center text-sm text-slate-400">
+          No rows yet. Click Refresh data to pull InvestorGain + NSE + UnlistedZone.
         </div>
       ) : (
         <>
-          {/* Mobile cards */}
           <div className="space-y-3 md:hidden">
             {items.map((row) => (
               <article
                 key={row.id}
-                className="rounded-xl border border-border bg-bg-secondary p-4"
+                className="rounded-xl border border-slate-800 bg-slate-900/70 p-4"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="font-medium text-text-primary">{row.name}</p>
-                    <div className="mt-1 flex flex-wrap gap-1.5">
+                    <p className="font-medium text-slate-100">{row.name}</p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
                       <span
                         className={cn(
                           "rounded px-1.5 py-0.5 text-[10px] uppercase",
@@ -241,64 +232,82 @@ export default function IpoPage() {
                     href={row.sourceUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-text-tertiary hover:text-accent"
+                    className="text-slate-500 hover:text-amber-300"
                   >
                     <ExternalLink className="h-4 w-4" />
                   </a>
                 </div>
-                <dl className="mt-3 grid grid-cols-2 gap-2 text-xs text-text-secondary">
+                <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
                   <div>
-                    <dt className="text-text-tertiary">Price</dt>
-                    <dd>{row.priceText || "—"}</dd>
+                    <dt className="text-slate-500">Price</dt>
+                    <dd className="text-slate-200">{row.priceText || "—"}</dd>
                   </div>
                   <div>
-                    <dt className="text-text-tertiary">Sub / stage</dt>
-                    <dd>
+                    <dt className="text-slate-500">GMP</dt>
+                    <dd className="text-slate-200">
+                      {row.gmp != null
+                        ? `₹${row.gmp}${row.gmpPct != null ? ` (${fmtNum(row.gmpPct)}%)` : ""}`
+                        : "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">P/E · ROE</dt>
+                    <dd className="text-slate-200">
+                      {fmtNum(row.pe)} · {row.roe != null ? `${fmtNum(row.roe)}%` : "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Sub / size</dt>
+                    <dd className="text-slate-200">
                       {row.subscriptionTimes != null
-                        ? `${row.subscriptionTimes.toFixed(2)}x`
-                        : row.stage || "—"}
+                        ? `${fmtNum(row.subscriptionTimes)}x`
+                        : "—"}{" "}
+                      / {fmtCr(row.issueSizeCr)}
                     </dd>
                   </div>
                   <div className="col-span-2">
-                    <dt className="text-text-tertiary">Why</dt>
-                    <dd>{row.strength.reasons.slice(0, 2).join(" · ")}</dd>
+                    <dt className="text-slate-500">Signals</dt>
+                    <dd className="text-slate-300">
+                      {row.strength.reasons.join(" · ")}
+                    </dd>
                   </div>
                 </dl>
               </article>
             ))}
           </div>
 
-          {/* Desktop table */}
-          <div className="hidden overflow-x-auto rounded-xl border border-border md:block">
-            <table className="w-full min-w-[900px] text-left text-sm">
-              <thead className="border-b border-border bg-bg-secondary text-xs uppercase text-text-tertiary">
+          <div className="hidden overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/40 md:block">
+            <table className="w-full min-w-[1100px] text-left text-sm">
+              <thead className="border-b border-slate-800 bg-slate-900 text-[11px] uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-3 py-2.5 font-medium">Name</th>
                   <th className="px-3 py-2.5 font-medium">Type</th>
                   <th className="px-3 py-2.5 font-medium">Score</th>
                   <th className="px-3 py-2.5 font-medium">Price</th>
-                  <th className="px-3 py-2.5 font-medium">Demand / stage</th>
+                  <th className="px-3 py-2.5 font-medium">GMP</th>
+                  <th className="px-3 py-2.5 font-medium">Sub</th>
+                  <th className="px-3 py-2.5 font-medium">P/E</th>
+                  <th className="px-3 py-2.5 font-medium">ROE</th>
+                  <th className="px-3 py-2.5 font-medium">P/B</th>
+                  <th className="px-3 py-2.5 font-medium">Size / Lot</th>
                   <th className="px-3 py-2.5 font-medium">Window</th>
-                  <th className="px-3 py-2.5 font-medium">Source</th>
                   <th className="px-3 py-2.5 font-medium">Signals</th>
+                  <th className="px-3 py-2.5 font-medium">Source</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="text-slate-300">
                 {items.map((row) => (
                   <tr
                     key={row.id}
-                    className="border-b border-border/60 hover:bg-bg-hover/50"
+                    className="border-b border-slate-800/80 hover:bg-slate-900/60"
                   >
                     <td className="px-3 py-2.5">
-                      <div className="font-medium text-text-primary">
-                        {row.name}
+                      <div className="font-medium text-slate-100">{row.name}</div>
+                      <div className="text-xs text-slate-500">
+                        {[row.symbol, row.segment, row.status]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </div>
-                      {row.symbol && (
-                        <div className="text-xs text-text-tertiary">
-                          {row.symbol}
-                          {row.segment ? ` · ${row.segment}` : ""}
-                        </div>
-                      )}
                     </td>
                     <td className="px-3 py-2.5">
                       <span
@@ -320,36 +329,56 @@ export default function IpoPage() {
                         {row.strength.label} {row.strength.score}
                       </span>
                     </td>
-                    <td className="px-3 py-2.5 text-text-secondary">
+                    <td className="px-3 py-2.5 text-slate-200">
                       {row.priceText || "—"}
-                      {row.gmp != null && (
-                        <div className="text-xs text-text-tertiary">
-                          GMP ₹{row.gmp}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      {row.gmp != null ? (
+                        <div>
+                          <div className="text-slate-100">₹{row.gmp}</div>
+                          {row.gmpPct != null && (
+                            <div className="text-xs text-slate-500">
+                              {fmtNum(row.gmpPct)}%
+                            </div>
+                          )}
                         </div>
+                      ) : (
+                        <span className="text-slate-600">—</span>
                       )}
                     </td>
-                    <td className="px-3 py-2.5 text-text-secondary">
+                    <td className="px-3 py-2.5">
                       {row.subscriptionTimes != null
-                        ? `${row.subscriptionTimes.toFixed(2)}x`
-                        : row.stage || "—"}
+                        ? `${fmtNum(row.subscriptionTimes)}x`
+                        : "—"}
                     </td>
-                    <td className="px-3 py-2.5 text-xs text-text-tertiary">
+                    <td className="px-3 py-2.5">{fmtNum(row.pe)}</td>
+                    <td className="px-3 py-2.5">
+                      {row.roe != null ? `${fmtNum(row.roe)}%` : "—"}
+                    </td>
+                    <td className="px-3 py-2.5">{fmtNum(row.pb)}</td>
+                    <td className="px-3 py-2.5 text-xs">
+                      <div>{fmtCr(row.issueSizeCr)}</div>
+                      <div className="text-slate-500">
+                        Lot {row.lotSize ?? "—"}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 text-xs text-slate-500">
                       {[row.openDate, row.closeDate].filter(Boolean).join(" → ") ||
                         "—"}
+                    </td>
+                    <td className="max-w-[240px] px-3 py-2.5 text-xs leading-snug text-slate-400">
+                      {row.strength.reasons.join(" · ")}
                     </td>
                     <td className="px-3 py-2.5">
                       <a
                         href={row.sourceUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-accent hover:underline"
+                        className="inline-flex items-center gap-1 text-amber-300/90 hover:text-amber-200"
                       >
                         {row.sourceName}
                         <ExternalLink className="h-3 w-3" />
                       </a>
-                    </td>
-                    <td className="max-w-[220px] px-3 py-2.5 text-xs text-text-tertiary">
-                      {row.strength.reasons.slice(0, 2).join(" · ")}
                     </td>
                   </tr>
                 ))}

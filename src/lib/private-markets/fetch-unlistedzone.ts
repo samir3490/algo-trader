@@ -22,6 +22,34 @@ function slugToName(slug: string): string {
     .trim();
 }
 
+function metricNum(html: string, label: string): number | undefined {
+  const re = new RegExp(
+    `class="l">${label}<\\/div>\\s*<div class="v num[^"]*">([\\s\\S]*?)<\\/div>`,
+    "i"
+  );
+  const m = html.match(re);
+  if (!m) return undefined;
+  const raw = decodeHtml(m[1])
+    .replace(/%/g, "")
+    .replace(/,/g, "")
+    .replace(/N\/A/gi, "")
+    .replace(/—/g, "")
+    .trim();
+  if (!raw) return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function parsePatLatest(html: string): number | undefined {
+  // First numeric PAT table cell after PAT header
+  const m = html.match(
+    /PAT<\/td>\s*<td class="num[^"]*">\s*(-?[\d,.]+|—)/i
+  );
+  if (!m || m[1].includes("—")) return undefined;
+  const n = Number(m[1].replace(/,/g, ""));
+  return Number.isFinite(n) ? n : undefined;
+}
+
 async function fetchShareDetail(
   path: string,
   now: string
@@ -50,7 +78,21 @@ async function fetchShareDetail(
   );
   const price = nums.find((n) => n > 0) || 0;
   if (!name) return null;
+
+  const pe = metricNum(html, "P/E ratio");
+  const pb = metricNum(html, "P/B ratio");
+  const roe = metricNum(html, "ROE");
+  const roce = metricNum(html, "ROCE");
+  const pat = parsePatLatest(html);
+  const book = metricNum(html, "Book value");
+
   const id = `unlisted:uz:${path.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`;
+  const reasonsBits: string[] = [];
+  if (roe != null) reasonsBits.push(`ROE ${roe}%`);
+  if (pe != null) reasonsBits.push(`P/E ${pe}`);
+  if (pb != null) reasonsBits.push(`P/B ${pb}`);
+  if (pat != null) reasonsBits.push(`PAT ${pat}`);
+
   return {
     id,
     name,
@@ -62,16 +104,23 @@ async function fetchShareDetail(
           priceHigh: price,
         }
       : {}),
+    ...(pe != null ? { pe } : {}),
+    ...(pb != null ? { pb } : {}),
+    ...(roe != null ? { roe } : {}),
+    ...(roce != null ? { roce } : {}),
+    ...(pat != null ? { pat } : {}),
+    ...(book != null ? { notes: `Book value ₹${book}` } : {}),
     sourceUrl: url,
     sourceName: "UnlistedZone",
     fetchedAt: now,
-    notes: "Indicative dealer quote — not an offer to deal",
+    ...(reasonsBits.length
+      ? {}
+      : { notes: "Limited public fundamentals on source page" }),
   };
 }
 
 /**
- * UnlistedZone public /shares list + detail pages (daily snapshot).
- * Indicative prices only.
+ * UnlistedZone public /shares list + detail pages (price + ROE/PE/PB/PAT).
  */
 export async function fetchUnlistedZoneItems(): Promise<PrivateMarketItem[]> {
   const now = new Date().toISOString();
@@ -91,7 +140,6 @@ export async function fetchUnlistedZoneItems(): Promise<PrivateMarketItem[]> {
     ),
   ].slice(0, 40);
 
-  // Also homepage memo cards (today's indicative strip)
   const homeRes = await fetch("https://unlistedzone.com/", {
     headers: {
       Accept: "text/html",

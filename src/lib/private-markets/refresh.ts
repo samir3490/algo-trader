@@ -1,7 +1,10 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { fetchNseIpoItems } from "@/lib/private-markets/fetch-nse-ipos";
 import { fetchUnlistedZoneItems } from "@/lib/private-markets/fetch-unlistedzone";
-import { fetchInc42IpoNews } from "@/lib/private-markets/fetch-inc42";
+import {
+  fetchInvestorGainIpoItems,
+  normalizeCompanyKey,
+} from "@/lib/private-markets/fetch-investorgain";
 import {
   loadPrivateMarketsSnapshot,
   savePrivateMarketsSnapshot,
@@ -11,30 +14,76 @@ import type {
   PrivateMarketsSnapshot,
 } from "@/lib/private-markets/types";
 
+function mergeIpoRows(
+  primary: PrivateMarketItem[],
+  nse: PrivateMarketItem[]
+): PrivateMarketItem[] {
+  const byKey = new Map<string, PrivateMarketItem>();
+  for (const row of primary) {
+    byKey.set(normalizeCompanyKey(row.name), row);
+  }
+  for (const row of nse) {
+    const key = normalizeCompanyKey(row.name);
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, row);
+      continue;
+    }
+    byKey.set(key, {
+      ...existing,
+      symbol: existing.symbol || row.symbol,
+      subscriptionTimes:
+        existing.subscriptionTimes ?? row.subscriptionTimes,
+      openDate: existing.openDate || row.openDate,
+      closeDate: existing.closeDate || row.closeDate,
+      status:
+        existing.status === "Open" || row.status === "Active"
+          ? existing.status === "Open"
+            ? "Open"
+            : row.status || existing.status
+          : existing.status || row.status,
+      priceLow: existing.priceLow ?? row.priceLow,
+      priceHigh: existing.priceHigh ?? row.priceHigh,
+      priceText: existing.priceText || row.priceText,
+      issueSize: existing.issueSize ?? row.issueSize,
+      segment: existing.segment || row.segment,
+      raw: { ig: existing.raw, nse: row.raw },
+    });
+  }
+  return [...byKey.values()];
+}
+
 /**
- * Daily refresh of public IPO / unlisted / news snapshots.
- * Preserves existing LVX rows (synced separately via MCP).
+ * Daily refresh: InvestorGain (GMP/P/E) + NSE subscription + UnlistedZone fundamentals.
+ * Preserves LVX rows. No news feed.
  */
 export async function refreshPublicPrivateMarkets(
   db: Firestore
 ): Promise<PrivateMarketsSnapshot> {
   const errors: string[] = [];
-  const buckets: PrivateMarketItem[][] = [];
   const sources: string[] = [];
+  let ig: PrivateMarketItem[] = [];
+  let nse: PrivateMarketItem[] = [];
+  let unlisted: PrivateMarketItem[] = [];
 
   try {
-    const ipos = await fetchNseIpoItems();
-    buckets.push(ipos);
-    sources.push("NSE");
+    ig = await fetchInvestorGainIpoItems();
+    sources.push("InvestorGain");
   } catch (e) {
     errors.push(
-      `NSE: ${e instanceof Error ? e.message : "fetch failed"}`
+      `InvestorGain: ${e instanceof Error ? e.message : "fetch failed"}`
     );
   }
 
   try {
-    const unlisted = await fetchUnlistedZoneItems();
-    buckets.push(unlisted);
+    nse = await fetchNseIpoItems();
+    sources.push("NSE");
+  } catch (e) {
+    errors.push(`NSE: ${e instanceof Error ? e.message : "fetch failed"}`);
+  }
+
+  try {
+    unlisted = await fetchUnlistedZoneItems();
     sources.push("UnlistedZone");
   } catch (e) {
     errors.push(
@@ -42,24 +91,18 @@ export async function refreshPublicPrivateMarkets(
     );
   }
 
-  try {
-    const news = await fetchInc42IpoNews();
-    buckets.push(news);
-    sources.push("INC42");
-  } catch (e) {
-    errors.push(
-      `INC42: ${e instanceof Error ? e.message : "fetch failed"}`
-    );
-  }
-
   const existing = await loadPrivateMarketsSnapshot(db);
   const lvxKeep = (existing?.items || []).filter((i) => i.kind === "lvx");
   if (lvxKeep.length) sources.push("LVX");
 
-  const fresh = buckets.flat();
+  const ipos = mergeIpoRows(ig, nse);
+  const fresh = [...ipos, ...unlisted];
+
   if (fresh.length === 0 && existing?.items?.length) {
+    const withoutNews = existing.items.filter((i) => (i as { kind: string }).kind !== "news");
     return {
       ...existing,
+      items: withoutNews,
       errors: [
         ...(errors.length ? errors : []),
         "Refresh failed — kept previous snapshot",
@@ -71,7 +114,7 @@ export async function refreshPublicPrivateMarkets(
     fetchedAt: new Date().toISOString(),
     sources: Array.from(new Set(sources)),
     items: [...fresh, ...lvxKeep],
-    errors: errors.length ? errors : undefined,
+    ...(errors.length ? { errors } : {}),
   };
   await savePrivateMarketsSnapshot(db, snapshot);
   return snapshot;

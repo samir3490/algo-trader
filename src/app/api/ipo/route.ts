@@ -61,10 +61,12 @@ export async function GET(request: NextRequest) {
     | null;
   const q = (request.nextUrl.searchParams.get("q") || "").trim().toLowerCase();
 
-  let items = snap.items.map((item) => ({
-    ...item,
-    strength: scorePrivateMarketItem(item),
-  }));
+  let items = snap.items
+    .filter((item) => item.kind === "ipo" || item.kind === "unlisted" || item.kind === "lvx")
+    .map((item) => ({
+      ...item,
+      strength: scorePrivateMarketItem(item),
+    }));
 
   if (kind && kind !== "all") {
     items = items.filter((i) => i.kind === kind);

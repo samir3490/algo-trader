@@ -15,99 +15,173 @@ function labelFor(score: number): StrengthLabel {
 }
 
 function scoreIpo(item: PrivateMarketItem): StrengthScore {
-  let score = 40;
+  let score = 35;
   const reasons: string[] = [];
+
+  if (item.gmp != null && item.gmpPct != null) {
+    if (item.gmpPct >= 40) {
+      score += 22;
+      reasons.push(`Hot GMP ₹${item.gmp} (${item.gmpPct.toFixed(1)}%)`);
+    } else if (item.gmpPct >= 15) {
+      score += 14;
+      reasons.push(`Solid GMP ₹${item.gmp} (${item.gmpPct.toFixed(1)}%)`);
+    } else if (item.gmpPct > 0) {
+      score += 6;
+      reasons.push(`Mild GMP ₹${item.gmp} (${item.gmpPct.toFixed(1)}%)`);
+    } else if (item.gmpPct < 0) {
+      score -= 14;
+      reasons.push(`Negative GMP ₹${item.gmp} (${item.gmpPct.toFixed(1)}%)`);
+    }
+  } else if (item.gmp != null) {
+    if (item.gmp >= 50) {
+      score += 16;
+      reasons.push(`High GMP ₹${item.gmp}`);
+    } else if (item.gmp > 0) {
+      score += 8;
+      reasons.push(`Positive GMP ₹${item.gmp}`);
+    } else if (item.gmp < 0) {
+      score -= 12;
+      reasons.push(`Negative GMP ₹${item.gmp}`);
+    }
+  } else {
+    reasons.push("GMP not reported yet");
+  }
 
   const sub = item.subscriptionTimes;
   if (sub != null && sub > 0) {
     if (sub >= 5) {
-      score += 28;
-      reasons.push(`Strong demand (${sub.toFixed(2)}x subscribed)`);
-    } else if (sub >= 2) {
-      score += 18;
-      reasons.push(`Decent demand (${sub.toFixed(2)}x)`);
+      score += 20;
+      reasons.push(`Heavy demand ${sub.toFixed(2)}x`);
+    } else if (sub >= 1.5) {
+      score += 12;
+      reasons.push(`Covered ${sub.toFixed(2)}x`);
     } else if (sub >= 1) {
-      score += 8;
-      reasons.push(`Covered (~${sub.toFixed(2)}x)`);
+      score += 5;
+      reasons.push(`Barely covered ${sub.toFixed(2)}x`);
     } else {
       score -= 12;
-      reasons.push(`Weak subscription (${sub.toFixed(2)}x)`);
+      reasons.push(`Undersubscribed ${sub.toFixed(2)}x`);
     }
-  } else {
-    reasons.push("Subscription not yet available");
   }
 
-  if (item.gmp != null) {
-    if (item.gmp >= 50) {
-      score += 18;
-      reasons.push(`High GMP ₹${item.gmp}`);
-    } else if (item.gmp >= 10) {
-      score += 10;
-      reasons.push(`Positive GMP ₹${item.gmp}`);
-    } else if (item.gmp > 0) {
+  if (item.pe != null && item.pe > 0) {
+    if (item.pe <= 25) {
+      score += 12;
+      reasons.push(`Reasonable P/E ${item.pe}`);
+    } else if (item.pe <= 50) {
       score += 4;
-      reasons.push(`Mild GMP ₹${item.gmp}`);
-    } else if (item.gmp < 0) {
-      score -= 15;
-      reasons.push(`Negative GMP ₹${item.gmp}`);
+      reasons.push(`Elevated P/E ${item.pe}`);
+    } else {
+      score -= 8;
+      reasons.push(`Rich P/E ${item.pe}`);
     }
   }
 
-  const seg = (item.segment || "").toUpperCase();
-  if (seg.includes("SME")) {
-    score -= 5;
-    reasons.push("SME listing (higher volatility)");
-  } else if (seg.includes("EQ") || seg.includes("MAIN") || !seg) {
-    score += 5;
-    reasons.push("Mainboard / equity segment");
+  if (item.fireRating != null) {
+    if (item.fireRating >= 4) {
+      score += 8;
+      reasons.push(`Tracker rating ${item.fireRating}/5`);
+    } else if (item.fireRating <= 1) {
+      score -= 4;
+      reasons.push(`Low tracker rating ${item.fireRating}/5`);
+    }
   }
 
-  if (item.status?.toLowerCase() === "active") {
-    score += 5;
-    reasons.push("Issue currently open");
+  if ((item.segment || "").toUpperCase().includes("SME")) {
+    score -= 4;
+    reasons.push("SME board (higher risk)");
+  } else if ((item.segment || "").toLowerCase().includes("main")) {
+    score += 4;
+    reasons.push("Mainboard");
+  }
+
+  if (item.issueSizeCr != null && item.issueSizeCr >= 1000) {
+    score += 4;
+    reasons.push(`Large issue ₹${item.issueSizeCr.toFixed(0)} Cr`);
+  }
+
+  if ((item.status || "").toLowerCase() === "open") {
+    score += 4;
+    reasons.push("Issue open now");
   }
 
   score = clamp(Math.round(score), 0, 100);
-  return { score, label: labelFor(score), reasons };
+  return { score, label: labelFor(score), reasons: reasons.slice(0, 4) };
 }
 
 function scoreUnlisted(item: PrivateMarketItem): StrengthScore {
-  let score = 45;
+  let score = 40;
   const reasons: string[] = [];
 
-  const mid =
-    item.priceHigh && item.priceLow
-      ? (item.priceHigh + item.priceLow) / 2
-      : item.priceHigh || item.priceLow || 0;
-
-  if (mid > 0) {
-    score += 10;
-    reasons.push(`Indicative price ₹${mid}`);
-  } else {
-    score -= 10;
-    reasons.push("No indicative price");
+  if (item.roe != null) {
+    if (item.roe >= 20) {
+      score += 18;
+      reasons.push(`Strong ROE ${item.roe}%`);
+    } else if (item.roe >= 10) {
+      score += 10;
+      reasons.push(`Healthy ROE ${item.roe}%`);
+    } else if (item.roe > 0) {
+      score += 2;
+      reasons.push(`Low ROE ${item.roe}%`);
+    } else {
+      score -= 14;
+      reasons.push(`Negative ROE ${item.roe}%`);
+    }
   }
 
-  const stage = (item.stage || "").toLowerCase();
-  if (stage.includes("ipo") || stage.includes("sebi") || stage.includes("rhp")) {
-    score += 15;
-    reasons.push(`Closer to listing (${item.stage})`);
-  } else if (stage) {
-    score += 5;
-    reasons.push(`Stage: ${item.stage}`);
+  if (item.roce != null) {
+    if (item.roce >= 15) {
+      score += 10;
+      reasons.push(`Good ROCE ${item.roce}%`);
+    } else if (item.roce < 0) {
+      score -= 8;
+      reasons.push(`Negative ROCE ${item.roce}%`);
+    }
   }
 
-  if (item.sector) {
-    score += 5;
-    reasons.push(`Sector: ${item.sector}`);
+  if (item.pe != null && item.pe > 0) {
+    if (item.pe <= 25) {
+      score += 10;
+      reasons.push(`Attractive P/E ${item.pe}`);
+    } else if (item.pe <= 60) {
+      score += 2;
+      reasons.push(`Fair/high P/E ${item.pe}`);
+    } else {
+      score -= 8;
+      reasons.push(`Expensive P/E ${item.pe}`);
+    }
   }
 
-  // Freshness: prefer items fetched recently (snapshot age handled at UI)
-  score += 5;
-  reasons.push("Unlisted quotes are indicative only");
+  if (item.pb != null && item.pb > 0) {
+    if (item.pb <= 3) {
+      score += 8;
+      reasons.push(`Reasonable P/B ${item.pb}`);
+    } else if (item.pb > 8) {
+      score -= 6;
+      reasons.push(`High P/B ${item.pb}`);
+    }
+  }
+
+  if (item.pat != null) {
+    if (item.pat > 0) {
+      score += 8;
+      reasons.push(`Profit PAT ${item.pat}`);
+    } else {
+      score -= 10;
+      reasons.push(`Loss-making PAT ${item.pat}`);
+    }
+  }
+
+  if (item.priceHigh || item.priceLow) {
+    score += 3;
+  }
+
+  if (reasons.length === 0) {
+    reasons.push("Thin public fundamentals — dig deeper before deciding");
+  }
 
   score = clamp(Math.round(score), 0, 100);
-  return { score, label: labelFor(score), reasons };
+  return { score, label: labelFor(score), reasons: reasons.slice(0, 4) };
 }
 
 function scoreLvx(item: PrivateMarketItem): StrengthScore {
@@ -122,42 +196,38 @@ function scoreLvx(item: PrivateMarketItem): StrengthScore {
     } else if (s.includes("series a") || s.includes("series b")) {
       score += 10;
       reasons.push(`Mid stage (${item.stage})`);
-    } else if (s.includes("seed") || s.includes("angel") || s.includes("pre-seed")) {
+    } else if (s.includes("seed") || s.includes("angel")) {
       score += 2;
       reasons.push(`Early stage (${item.stage})`);
     } else {
       reasons.push(`Stage: ${item.stage}`);
     }
-  } else {
-    reasons.push("Stage not provided");
   }
 
   if (item.sector) {
     score += 8;
-    reasons.push(`Sector: ${item.sector}`);
+    reasons.push(`Sector ${item.sector}`);
   }
-  if (item.minInvestment && item.minInvestment > 0) {
-    score += 5;
-    reasons.push(`Ticket from ₹${item.minInvestment.toLocaleString("en-IN")}`);
+  if (item.roe != null && item.roe >= 15) {
+    score += 10;
+    reasons.push(`ROE ${item.roe}%`);
   }
   if (item.notes) {
-    score += 5;
-    reasons.push("Deal notes available");
+    score += 4;
+    reasons.push(item.notes.slice(0, 80));
   }
 
   score = clamp(Math.round(score), 0, 100);
-  return { score, label: labelFor(score), reasons };
-}
-
-function scoreNews(item: PrivateMarketItem): StrengthScore {
   return {
-    score: 40,
-    label: "Watch",
-    reasons: ["News context only — not a scored deal", item.sourceName],
+    score,
+    label: labelFor(score),
+    reasons: reasons.slice(0, 4).length
+      ? reasons.slice(0, 4)
+      : ["LVX deal — review platform memo"],
   };
 }
 
-/** Transparent rule scorecard for private-market research rows. */
+/** Transparent rule scorecard using GMP, demand, and fundamentals. */
 export function scorePrivateMarketItem(item: PrivateMarketItem): StrengthScore {
   switch (item.kind) {
     case "ipo":
@@ -166,8 +236,6 @@ export function scorePrivateMarketItem(item: PrivateMarketItem): StrengthScore {
       return scoreUnlisted(item);
     case "lvx":
       return scoreLvx(item);
-    case "news":
-      return scoreNews(item);
     default:
       return { score: 40, label: "Watch", reasons: ["Unknown kind"] };
   }
