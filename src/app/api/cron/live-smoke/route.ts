@@ -5,6 +5,7 @@ import { isLiveTradingEnabled } from "@/lib/core/config";
 import { placeLiveAlgoOrder } from "@/lib/live-trading/place-live-algo-order";
 import { fetchYahooQuote } from "@/lib/market-data/yahoo";
 import { isMarketOpen } from "@/lib/utils";
+import { parseLiveBrokerMode } from "@/lib/brokers/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -25,8 +26,12 @@ function authorizeCron(request: NextRequest) {
 }
 
 /**
- * One-shot live smoke BUY (qty 1) to verify Zerodha algo path + email.
- * GET /api/cron/live-smoke?symbol=SBIN
+ * One-shot live smoke order to verify algo path + email.
+ * GET /api/cron/live-smoke?symbol=SBIN&side=BUY&broker=dhan
+ * GET /api/cron/live-smoke?symbol=SBIN&side=SELL&broker=dhan
+ *
+ * broker= zerodha | dhan | both — temporarily sets Active live broker for this test.
+ * Default symbol SBIN, qty 1, CNC.
  */
 export async function GET(request: NextRequest) {
   const auth = authorizeCron(request);
@@ -60,6 +65,17 @@ export async function GET(request: NextRequest) {
     request.nextUrl.searchParams.get("symbol") || "SBIN"
   ).toUpperCase();
   const exchange = request.nextUrl.searchParams.get("exchange") || "NSE";
+  const sideRaw = (request.nextUrl.searchParams.get("side") || "BUY").toUpperCase();
+  const side = sideRaw === "SELL" ? "SELL" : "BUY";
+  const qty = Math.max(
+    1,
+    Math.floor(Number(request.nextUrl.searchParams.get("qty") || 1)) || 1
+  );
+  const brokerParam = request.nextUrl.searchParams.get("broker");
+  const brokerMode = brokerParam
+    ? parseLiveBrokerMode(brokerParam)
+    : undefined;
+
   const db = getAdminFirestore();
 
   // Prefer the known strategy user; fall back to first users/* doc.
@@ -73,14 +89,15 @@ export async function GET(request: NextRequest) {
     userId = users.docs[0].id;
   }
 
-  // Force kill switch on for this smoke test so the order is allowed.
-  await db.doc(`users/${userId}/data/settings`).set(
-    {
-      liveAutoTradingEnabled: true,
-      updatedAt: FieldValue.serverTimestamp(),
-    },
-    { merge: true }
-  );
+  // Force kill switch on (+ optional broker) so the smoke order is allowed.
+  const settingsPatch: Record<string, unknown> = {
+    liveAutoTradingEnabled: true,
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+  if (brokerMode) {
+    settingsPatch.activeLiveBroker = brokerMode;
+  }
+  await db.doc(`users/${userId}/data/settings`).set(settingsPatch, { merge: true });
 
   let price = 0;
   try {
@@ -92,11 +109,11 @@ export async function GET(request: NextRequest) {
   if (price <= 0) price = 100;
 
   const result = await placeLiveAlgoOrder(db, userId, {
-    side: "BUY",
+    side,
     symbol,
     exchange,
     price,
-    qty: 1,
+    qty,
     product: "CNC",
     settings: {
       liveOrderNotional: 5_000,
@@ -104,8 +121,8 @@ export async function GET(request: NextRequest) {
       liveAutoTradingEnabled: true,
       liveRuleEnforceCapitalLimits: true,
     },
-    strategyName: "Live smoke test",
-    reason: "Manual smoke BUY qty 1 to verify live algo + email before market close",
+    strategyName: `Live smoke · ${brokerMode || "active"}`,
+    reason: `Manual smoke ${side} qty ${qty} to verify live algo (${brokerMode || "active broker"})`,
   });
 
   return NextResponse.json({
@@ -113,10 +130,13 @@ export async function GET(request: NextRequest) {
     skipped: result.skipped,
     message: result.message,
     orderId: result.orderId,
-    qty: result.qty,
+    qty: result.qty ?? qty,
+    side,
     symbol,
     exchange,
     price,
+    broker: brokerMode || "active",
+    brokerResults: result.brokerResults,
     userId,
     ranAt: new Date().toISOString(),
   });
