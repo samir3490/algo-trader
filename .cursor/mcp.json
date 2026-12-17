@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "lvx-ventures": {
+      "url": "https://api.lvxventures.com/mcp/mcp"
+    }
+  }
+}

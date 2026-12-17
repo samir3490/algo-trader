@@ -12,6 +12,7 @@ import {
   BarChart3,
   Radio,
   ClipboardList,
+  Building2,
   Settings,
   ChevronLeft,
   ChevronRight,
@@ -25,9 +26,10 @@ import BrandLogo from "@/components/brand/brand-logo";
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/paper-trading", label: "Paper Trading", icon: FlaskConical },
+  { href: "/live-trading", label: "Live Trading", icon: Radio },
+  { href: "/ipo", label: "IPO", icon: Building2 },
   { href: "/strategies", label: "Strategies", icon: BrainCircuit },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
-  { href: "/live-trading", label: "Live Trading", icon: Radio },
   { href: "/orders", label: "Orders", icon: ClipboardList },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

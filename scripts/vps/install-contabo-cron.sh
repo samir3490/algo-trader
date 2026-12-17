@@ -25,6 +25,7 @@ install_script() {
 
 install_script "$DIR/run-strategy-cron.sh" "$RUNNER"
 install_script "$DIR/run-dhan-renew.sh" "$DHAN_RENEW"
+install_script "$DIR/run-private-markets-cron.sh" "/root/algo-cron/run-private-markets-cron.sh"
 install_script "$DIR/send-alert.sh" "$ALERT"
 
 if [[ ! -f "$ENV_FILE" ]]; then
@@ -51,22 +52,28 @@ CRON_SCAN="*/30 4-10 * * 1-5 /root/algo-cron/run-strategy-cron.sh"
 # Dhan token renew: twice daily EVERY day (incl. weekends) so 24h tokens stay alive.
 # 02:00 and 14:00 UTC ≈ 07:30 and 19:30 IST
 CRON_DHAN="0 2,14 * * * /root/algo-cron/run-dhan-renew.sh"
+# Private markets (IPO / unlisted / INC42): once daily ~08:00 IST (02:30 UTC)
+CRON_PM="30 2 * * * /root/algo-cron/run-private-markets-cron.sh"
 
 TMP="$(mktemp)"
 crontab -l 2>/dev/null \
   | grep -v 'run-strategy-cron.sh' \
   | grep -v 'run-dhan-renew.sh' \
+  | grep -v 'run-private-markets-cron.sh' \
   | grep -v 'watchdog-premarket.sh' >"$TMP" || true
 echo "$CRON_SCAN" >>"$TMP"
 echo "$CRON_DHAN" >>"$TMP"
+echo "$CRON_PM" >>"$TMP"
 crontab "$TMP"
 rm -f "$TMP"
 
 echo "Installed crontab:"
-crontab -l | grep -E 'run-strategy-cron|run-dhan-renew|watchdog-premarket' || true
+crontab -l | grep -E 'run-strategy-cron|run-dhan-renew|run-private-markets|watchdog-premarket' || true
 echo ""
 echo "Strategy scan: Mon–Fri market hours only."
 echo "Dhan renew: every day 02:00 + 14:00 UTC (keeps access token alive over weekends)."
+echo "Private markets: daily 02:30 UTC (NSE IPO + UnlistedZone + INC42)."
 echo "Test scan:  /root/algo-cron/run-strategy-cron.sh && tail -n 3 $LOG_FILE"
 echo "Test renew: /root/algo-cron/run-dhan-renew.sh && tail -n 3 /var/log/algo-dhan-renew.log"
+echo "Test PM:    /root/algo-cron/run-private-markets-cron.sh && tail -n 3 /var/log/algo-private-markets-cron.log"
 echo "Test alert: /root/algo-cron/send-alert.sh 'Algo alert test' 'If you see this, email works.'"

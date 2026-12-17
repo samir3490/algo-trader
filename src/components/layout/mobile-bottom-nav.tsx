@@ -6,8 +6,8 @@ import {
   LayoutDashboard,
   FlaskConical,
   Radio,
+  Building2,
   BrainCircuit,
-  ClipboardList,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -15,8 +15,8 @@ const items = [
   { href: "/dashboard", label: "Home", icon: LayoutDashboard },
   { href: "/paper-trading", label: "Paper", icon: FlaskConical },
   { href: "/live-trading", label: "Live", icon: Radio },
+  { href: "/ipo", label: "IPO", icon: Building2 },
   { href: "/strategies", label: "Strategies", icon: BrainCircuit },
-  { href: "/orders", label: "Orders", icon: ClipboardList },
 ];
 
 export default function MobileBottomNav() {
