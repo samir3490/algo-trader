@@ -11,6 +11,7 @@ import {
   dhanGetPositions,
   dhanListOrders,
 } from "@/lib/brokers/dhan/client";
+import { enrichHoldingRow } from "@/lib/market-data/enrich-holdings";
 
 export const dynamic = "force-dynamic";
 
@@ -74,6 +75,40 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    // Dhan /holdings and /positions omit LTP — enrich via Yahoo (same helper as Zerodha).
+    // Pass last_price only when Dhan actually returned a mark distinct from avg.
+    const enrichedHoldings = await Promise.all(
+      holdings.map((h) => {
+        const rawLtp = h.ltp > 0 && Math.abs(h.ltp - h.avgPrice) > 0.01 ? h.ltp : 0;
+        return enrichHoldingRow(
+          {
+            symbol: h.symbol,
+            exchange: h.exchange,
+            quantity: h.qty,
+            average_price: h.avgPrice,
+            last_price: rawLtp,
+          },
+          null
+        );
+      })
+    );
+
+    const enrichedPositions = await Promise.all(
+      positions.map((p) => {
+        const rawLtp = p.ltp > 0 && Math.abs(p.ltp - p.avgPrice) > 0.01 ? p.ltp : 0;
+        return enrichHoldingRow(
+          {
+            symbol: p.symbol,
+            exchange: p.exchange,
+            quantity: p.qty,
+            average_price: p.avgPrice,
+            last_price: rawLtp,
+          },
+          null
+        );
+      })
+    );
+
     return NextResponse.json({
       connected: true,
       broker: "dhan",
@@ -85,34 +120,27 @@ export async function GET(request: NextRequest) {
         openingBalance: 0,
         withdrawable: 0,
       },
-      holdings: holdings.map((h) => {
-        const invested = h.qty * h.avgPrice;
-        const current = h.qty * (h.ltp || h.avgPrice);
-        const pnl = current - invested;
-        return {
-          tradingsymbol: h.symbol,
-          exchange: h.exchange,
-          quantity: h.qty,
-          average_price: h.avgPrice,
-          last_price: h.ltp || h.avgPrice,
-          pnl,
-          day_change_percentage: 0,
-        };
-      }),
+      holdings: enrichedHoldings.map((h) => ({
+        tradingsymbol: h.tradingsymbol,
+        exchange: h.exchange,
+        quantity: h.quantity,
+        average_price: h.average_price,
+        last_price: h.last_price,
+        pnl: h.pnl,
+        day_change_percentage: h.day_change_percentage,
+        invested: h.invested,
+      })),
       positions: {
-        net: positions.map((p) => {
-          const pnl = (p.ltp - p.avgPrice) * p.qty;
-          return {
-            tradingsymbol: p.symbol,
-            exchange: p.exchange,
-            quantity: p.qty,
-            average_price: p.avgPrice,
-            last_price: p.ltp || p.avgPrice,
-            close_price: p.avgPrice,
-            pnl,
-            product: p.product,
-          };
-        }),
+        net: enrichedPositions.map((p, i) => ({
+          tradingsymbol: p.tradingsymbol,
+          exchange: p.exchange,
+          quantity: p.quantity,
+          average_price: p.average_price,
+          last_price: p.last_price,
+          close_price: p.average_price,
+          pnl: p.pnl,
+          product: positions[i]?.product || "CNC",
+        })),
       },
       orders: orders.map((o) => ({
         order_id: o.orderId,

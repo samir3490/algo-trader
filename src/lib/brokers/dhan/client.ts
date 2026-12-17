@@ -71,6 +71,34 @@ function symbolFromRow(row: Record<string, unknown>): string {
     .toUpperCase();
 }
 
+/**
+ * Dhan holdings qty: prefer settled+T1 (dpQty+t1Qty), then totalQty.
+ * availableQty alone can under-count (collateral / hold) and make
+ * invested ≈ one share × avg ≈ the LTP column when LTP was faked from avg.
+ */
+export function dhanHoldingQty(h: Record<string, unknown>): number {
+  const dp = Math.floor(num(h.dpQty));
+  const t1 = Math.floor(num(h.t1Qty));
+  const fromParts = dp + t1;
+  if (fromParts > 0) return fromParts;
+  const total = Math.floor(num(h.totalQty));
+  if (total > 0) return total;
+  return Math.floor(num(h.availableQty ?? h.quantity ?? h.qty));
+}
+
+export function dhanHoldingAvgPrice(h: Record<string, unknown>): number {
+  return num(h.avgCostPrice ?? h.averagePrice ?? h.avgPrice ?? h.costPrice);
+}
+
+/** Dhan portfolio APIs usually omit LTP — return 0 so callers can enrich. */
+export function dhanRowLtp(row: Record<string, unknown>): number {
+  return num(row.lastTradedPrice ?? row.ltp ?? row.lastPrice);
+}
+
+export function dhanPositionAvgPrice(p: Record<string, unknown>): number {
+  return num(p.buyAvg ?? p.costPrice ?? p.averagePrice ?? p.avgPrice);
+}
+
 export async function dhanGetProfile(
   creds: DhanCredentials
 ): Promise<{ ok: boolean; message?: string; clientId?: string }> {
@@ -209,18 +237,16 @@ export async function dhanGetHoldings(
   for (const row of list) {
     const h = row as Record<string, unknown>;
     const symbol = symbolFromRow(h);
-    const qty = Math.floor(
-      num(h.availableQty ?? h.quantity ?? h.qty ?? h.totalQty)
-    );
+    const qty = dhanHoldingQty(h);
     if (!symbol || qty <= 0) continue;
-    const avgPrice = num(h.avgCostPrice ?? h.averagePrice ?? h.avgPrice);
-    const ltp = num(h.lastTradedPrice ?? h.ltp ?? h.lastPrice) || avgPrice;
+    const avgPrice = dhanHoldingAvgPrice(h);
     out.push({
       symbol,
       exchange: "NSE",
       qty,
       avgPrice,
-      ltp,
+      // Do not synthesize LTP from avg — that made Invested/LTP look identical.
+      ltp: dhanRowLtp(h),
       product: "CNC",
       source: "holding",
     });
@@ -245,16 +271,14 @@ export async function dhanGetPositions(
     const qty = Math.floor(num(p.netQty ?? p.quantity ?? p.qty));
     if (!symbol || qty === 0) continue;
     if (qty < 0) continue; // short — algo path is long-only today
-    const avgPrice = num(p.costPrice ?? p.averagePrice ?? p.avgPrice);
-    const ltp = num(p.lastTradedPrice ?? p.ltp ?? p.lastPrice) || avgPrice;
     out.push({
       symbol,
       exchange: String(p.exchangeSegment || "NSE_EQ").includes("BSE")
         ? "BSE"
         : "NSE",
       qty,
-      avgPrice,
-      ltp,
+      avgPrice: dhanPositionAvgPrice(p),
+      ltp: dhanRowLtp(p),
       product: productFromDhan(p.productType ?? p.product),
       source: "position",
     });
