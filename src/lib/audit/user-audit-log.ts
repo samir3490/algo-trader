@@ -18,7 +18,7 @@ export interface UserAuditEntry {
   meta?: Record<string, unknown>;
 }
 
-const MAX_ENTRIES = 200;
+const MAX_ENTRIES = 80;
 
 export async function appendUserAuditLog(
   entry: Omit<UserAuditEntry, "id" | "timestamp"> & { timestamp?: string }

@@ -2175,7 +2175,19 @@ export async function runStrategiesForUser(
       scanned,
       signalsFound: rawSignals.length,
       tradesExecuted,
-      diagnostics,
+      // Counts + skipReasons only — full detail arrays blew past Firestore 1MB.
+      diagnostics: {
+        buySignals: diagnostics.buySignals,
+        sellSignals: diagnostics.sellSignals,
+        buyDecisions: diagnostics.buyDecisions,
+        sellDecisions: diagnostics.sellDecisions,
+        skippedDecisions: diagnostics.skippedDecisions,
+        gateBlocked: diagnostics.gateBlocked,
+        riskBlocked: diagnostics.riskBlocked,
+        liveSignals: diagnostics.liveSignals,
+        paperSignals: diagnostics.paperSignals,
+        skipReasons: diagnostics.skipReasons,
+      },
     },
   });
 
