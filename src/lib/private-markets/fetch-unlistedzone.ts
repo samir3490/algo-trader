@@ -55,9 +55,13 @@ async function fetchShareDetail(
     id,
     name,
     kind: "unlisted",
-    priceText: price > 0 ? `₹ ${price}` : undefined,
-    priceLow: price > 0 ? price : undefined,
-    priceHigh: price > 0 ? price : undefined,
+    ...(price > 0
+      ? {
+          priceText: `₹ ${price}`,
+          priceLow: price,
+          priceHigh: price,
+        }
+      : {}),
     sourceUrl: url,
     sourceName: "UnlistedZone",
     fetchedAt: now,
