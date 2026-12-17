@@ -373,12 +373,19 @@ function Stat({
 }) {
   const list = detailKey ? getList?.(detailKey) : undefined;
   const hasList = Boolean(list && list.length > 0);
-  const clickable = Boolean(detailKey && hasList && value > 0);
+  // Prefer list length so the card number always matches the open panel.
+  const resolvedValue =
+    format === "currency"
+      ? value
+      : hasList && list
+        ? list.length
+        : value;
+  const clickable = Boolean(detailKey && hasList && resolvedValue > 0);
   const isActive = activeDetail === detailKey;
   const display =
     format === "currency"
       ? value.toLocaleString("en-IN", { maximumFractionDigits: 2 })
-      : value;
+      : resolvedValue;
 
   return (
     <div

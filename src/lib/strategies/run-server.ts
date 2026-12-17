@@ -646,7 +646,6 @@ export async function runStrategiesForUser(
     const strat = running.find((s) => s.id === sig.strategyId);
     const stratName = strat?.name ?? "Unknown";
     if (sig.action === "BUY") {
-      diagnostics.buySignals += 1;
       const names = buyStrategiesBySymbol.get(sig.symbol) ?? [];
       if (!names.includes(stratName)) names.push(stratName);
       buyStrategiesBySymbol.set(sig.symbol, names);
@@ -654,7 +653,6 @@ export async function runStrategiesForUser(
         addScanDetail(diagnostics, "liveOnly", sig.symbol, `BUY · ${stratName}`);
       }
     } else if (sig.action === "SELL") {
-      diagnostics.sellSignals += 1;
       const names = sellStrategiesBySymbol.get(sig.symbol) ?? [];
       if (!names.includes(stratName)) names.push(stratName);
       sellStrategiesBySymbol.set(sig.symbol, names);
@@ -664,12 +662,26 @@ export async function runStrategiesForUser(
     }
   }
 
+  // Card counts must match the clickable symbol lists (unique symbols).
+  // Raw strategy×symbol events are still in signalsFound / meta text.
   for (const [symbol, names] of buyStrategiesBySymbol) {
-    addScanDetail(diagnostics, "buySignals", symbol, names.join(", "));
+    addScanDetail(
+      diagnostics,
+      "buySignals",
+      symbol,
+      `${names.length} strateg${names.length === 1 ? "y" : "ies"}: ${names.join(", ")}`
+    );
   }
   for (const [symbol, names] of sellStrategiesBySymbol) {
-    addScanDetail(diagnostics, "sellSignals", symbol, names.join(", "));
+    addScanDetail(
+      diagnostics,
+      "sellSignals",
+      symbol,
+      `${names.length} strateg${names.length === 1 ? "y" : "ies"}: ${names.join(", ")}`
+    );
   }
+  diagnostics.buySignals = buyStrategiesBySymbol.size;
+  diagnostics.sellSignals = sellStrategiesBySymbol.size;
 
   function queueEmail(
     category: Parameters<typeof shouldSendEmailCategory>[1],
