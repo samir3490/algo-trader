@@ -91,16 +91,26 @@ async function fetchZerodhaQuote(
   }
 }
 
+/** Personal (free) Kite apps cannot call quote/historical/websocket APIs. */
+export function isKitePersonalApi(): boolean {
+  const v = (process.env.KITE_PERSONAL_API || "").trim().toLowerCase();
+  return v === "1" || v === "true" || v === "yes";
+}
+
 /**
- * Prefer Zerodha live quotes when credentials are available;
- * fall back to Yahoo (delayed) otherwise.
+ * Prefer Zerodha live quotes when credentials are available and the app
+ * is paid Connect; Personal apps skip straight to Yahoo (delayed).
  */
 export async function resolveLiveQuote(
   symbol: string,
   exchange: string,
   creds?: KiteCreds | null
 ): Promise<ResolvedLiveQuote | null> {
-  if (creds?.apiKey && creds?.accessToken) {
+  if (
+    !isKitePersonalApi() &&
+    creds?.apiKey &&
+    creds?.accessToken
+  ) {
     const kiteQuote = await fetchZerodhaQuote(symbol, exchange, creds);
     if (kiteQuote) return kiteQuote;
   }
@@ -110,6 +120,8 @@ export async function resolveLiveQuote(
   return {
     ...yahoo,
     source: "yahoo",
-    priceNote: "Prices via Yahoo Finance (delayed ~15 min for NSE) — Zerodha unavailable",
+    priceNote: isKitePersonalApi()
+      ? "Prices via Yahoo Finance (delayed ~15 min) — Kite Personal has no market data"
+      : "Prices via Yahoo Finance (delayed ~15 min for NSE) — Zerodha unavailable",
   };
 }

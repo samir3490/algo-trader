@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { KiteConnect } from "kiteconnect";
 import { getAccountToken, getAccountApiKey } from "@/lib/zerodha/account-token";
+import { isKitePersonalApi } from "@/lib/market-data/resolve-live-quote";
 
 function findQuoteData(quotes: Record<string, unknown>, exchange: string, symbol: string) {
   const instrument = `${exchange}:${symbol.toUpperCase()}`;
@@ -36,6 +37,16 @@ export async function GET(request: NextRequest) {
 
   if (!symbol) {
     return NextResponse.json({ error: "Symbol is required" }, { status: 400 });
+  }
+
+  if (isKitePersonalApi()) {
+    return NextResponse.json(
+      {
+        error:
+          "Kite Personal has no market data — use /api/market/quote (Yahoo)",
+      },
+      { status: 403 }
+    );
   }
 
   try {
