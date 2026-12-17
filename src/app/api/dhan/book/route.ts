@@ -9,7 +9,9 @@ import {
   dhanGetFundLimits,
   dhanGetHoldings,
   dhanGetPositions,
+  dhanGetQuotesForSymbols,
   dhanListOrders,
+  type DhanLiveQuote,
 } from "@/lib/brokers/dhan/client";
 import { enrichHoldingRow } from "@/lib/market-data/enrich-holdings";
 
@@ -27,6 +29,10 @@ async function requireUid(request: NextRequest): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+function quoteKey(symbol: string, exchange?: string): string {
+  return `${symbol.trim().toUpperCase()}:${(exchange || "NSE").trim().toUpperCase()}`;
 }
 
 /**
@@ -75,36 +81,60 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // Dhan /holdings and /positions omit LTP — enrich via Yahoo (same helper as Zerodha).
-    // Pass last_price only when Dhan actually returned a mark distinct from avg.
+    // Prefer Dhan live OHLC/LTP (access token); Yahoo fills gaps inside enrichHoldingRow.
+    let dhanQuotes = new Map<string, DhanLiveQuote>();
+    try {
+      const instruments = [
+        ...holdings.map((h) => ({ symbol: h.symbol, exchange: h.exchange })),
+        ...positions.map((p) => ({ symbol: p.symbol, exchange: p.exchange })),
+      ];
+      dhanQuotes = await dhanGetQuotesForSymbols(token, instruments);
+    } catch {
+      dhanQuotes = new Map();
+    }
+
     const enrichedHoldings = await Promise.all(
       holdings.map((h) => {
-        const rawLtp = h.ltp > 0 && Math.abs(h.ltp - h.avgPrice) > 0.01 ? h.ltp : 0;
+        const q = dhanQuotes.get(quoteKey(h.symbol, h.exchange));
         return enrichHoldingRow(
           {
             symbol: h.symbol,
             exchange: h.exchange,
             quantity: h.qty,
             average_price: h.avgPrice,
-            last_price: rawLtp,
+            last_price: 0,
           },
-          null
+          null,
+          q
+            ? {
+                seedLtp: q.ltp,
+                seedDayChangePercent: q.changePercent,
+                seedSource: "dhan",
+              }
+            : undefined
         );
       })
     );
 
     const enrichedPositions = await Promise.all(
       positions.map((p) => {
-        const rawLtp = p.ltp > 0 && Math.abs(p.ltp - p.avgPrice) > 0.01 ? p.ltp : 0;
+        const q = dhanQuotes.get(quoteKey(p.symbol, p.exchange));
         return enrichHoldingRow(
           {
             symbol: p.symbol,
             exchange: p.exchange,
             quantity: p.qty,
             average_price: p.avgPrice,
-            last_price: rawLtp,
+            last_price: 0,
           },
-          null
+          null,
+          q
+            ? {
+                seedLtp: q.ltp,
+                seedDayChangePercent: q.changePercent,
+                seedSource: "dhan",
+              }
+            : undefined
         );
       })
     );
@@ -129,6 +159,7 @@ export async function GET(request: NextRequest) {
         pnl: h.pnl,
         day_change_percentage: h.day_change_percentage,
         invested: h.invested,
+        price_source: h.priceSource,
       })),
       positions: {
         net: enrichedPositions.map((p, i) => ({
@@ -140,6 +171,7 @@ export async function GET(request: NextRequest) {
           close_price: p.average_price,
           pnl: p.pnl,
           product: positions[i]?.product || "CNC",
+          price_source: p.priceSource,
         })),
       },
       orders: orders.map((o) => ({

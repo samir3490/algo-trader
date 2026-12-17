@@ -7,6 +7,7 @@ import {
   dhanHoldingQty,
   dhanPositionAvgPrice,
   dhanRowLtp,
+  parseDhanMarketfeedQuotes,
 } from "./client";
 
 describe("broker id", () => {
@@ -55,5 +56,32 @@ describe("dhan holding qty / avg / ltp mapping", () => {
       dhanPositionAvgPrice({ buyAvg: 100, costPrice: 0 }),
       100
     );
+  });
+});
+
+describe("parseDhanMarketfeedQuotes", () => {
+  it("maps security ids to SYMBOL:EXCHANGE with day change", () => {
+    const idToKey = new Map([
+      ["NSE_EQ:1333", "HDFCBANK:NSE"],
+      ["NSE_EQ:11536", "TCS:NSE"],
+    ]);
+    const quotes = parseDhanMarketfeedQuotes(
+      {
+        status: "success",
+        data: {
+          NSE_EQ: {
+            "1333": {
+              last_price: 1650,
+              ohlc: { open: 1640, high: 1660, low: 1630, close: 1600 },
+            },
+            "11536": { last_price: 4000 },
+          },
+        },
+      },
+      idToKey
+    );
+    assert.equal(quotes.get("HDFCBANK:NSE")?.ltp, 1650);
+    assert.ok(Math.abs((quotes.get("HDFCBANK:NSE")?.changePercent ?? 0) - 3.125) < 0.01);
+    assert.equal(quotes.get("TCS:NSE")?.ltp, 4000);
   });
 });

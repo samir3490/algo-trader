@@ -12,6 +12,8 @@ export interface HoldingPriceInput {
   close_price?: number;
 }
 
+export type HoldingPriceSource = "zerodha" | "dhan" | "yahoo" | "average";
+
 export interface EnrichedHoldingRow {
   tradingsymbol: string;
   exchange: string;
@@ -23,7 +25,14 @@ export interface EnrichedHoldingRow {
   pnl: number;
   pnlPercent: number;
   day_change_percentage: number;
-  priceSource: "zerodha" | "yahoo" | "average";
+  priceSource: HoldingPriceSource;
+}
+
+export interface EnrichHoldingOptions {
+  /** Prefer this mark (e.g. Dhan marketfeed) before Kite/Yahoo. */
+  seedLtp?: number;
+  seedDayChangePercent?: number;
+  seedSource?: Exclude<HoldingPriceSource, "average">;
 }
 
 const quoteCache = new Map<string, { ltp: number; dayChange: number; ts: number; source: string }>();
@@ -33,7 +42,11 @@ async function getMarketLtp(
   symbol: string,
   exchange: string,
   kiteCreds?: KiteCreds | null
-): Promise<{ ltp: number; changePercent: number; source: "zerodha" | "yahoo" } | null> {
+): Promise<{
+  ltp: number;
+  changePercent: number;
+  source: "zerodha" | "yahoo";
+} | null> {
   const key = `${exchange}:${symbol}`.toUpperCase();
   const cached = quoteCache.get(key);
   if (cached && Date.now() - cached.ts < CACHE_MS) {
@@ -60,20 +73,33 @@ async function getMarketLtp(
   };
 }
 
-/** Resolve LTP and P&L for a holding (Zerodha first, Yahoo fallback). */
+/** Resolve LTP and P&L for a holding (seed / Zerodha first, Yahoo fallback). */
 export async function enrichHoldingRow(
   h: HoldingPriceInput & { day_change_percentage?: number },
-  kiteCreds?: KiteCreds | null
+  kiteCreds?: KiteCreds | null,
+  opts?: EnrichHoldingOptions
 ): Promise<EnrichedHoldingRow> {
   const symbol = String(h.symbol || "").toUpperCase();
   const exchange = String(h.exchange || "NSE").toUpperCase();
   const qty = Number(h.quantity) || 0;
   const avgPrice = Number(h.average_price) || 0;
-  const zerodhaLtp = Number(h.last_price) || Number(h.close_price) || 0;
+  const seedLtp = Number(opts?.seedLtp) || 0;
+  const brokerLtp = Number(h.last_price) || Number(h.close_price) || 0;
 
-  let ltp = zerodhaLtp;
-  let priceSource: EnrichedHoldingRow["priceSource"] = zerodhaLtp > 0 ? "zerodha" : "average";
+  let ltp = 0;
+  let priceSource: HoldingPriceSource = "average";
   let dayChange = Number(h.day_change_percentage) || 0;
+
+  if (seedLtp > 0) {
+    ltp = seedLtp;
+    priceSource = opts?.seedSource ?? "dhan";
+    if (opts?.seedDayChangePercent != null) {
+      dayChange = opts.seedDayChangePercent;
+    }
+  } else if (brokerLtp > 0) {
+    ltp = brokerLtp;
+    priceSource = "zerodha";
+  }
 
   if (ltp <= 0) {
     const market = await getMarketLtp(symbol, exchange, kiteCreds);

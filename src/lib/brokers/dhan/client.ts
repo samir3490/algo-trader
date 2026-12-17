@@ -376,6 +376,105 @@ export async function dhanPlaceMarketOrder(
   };
 }
 
+export type DhanLiveQuote = {
+  ltp: number;
+  close: number;
+  changePercent: number;
+};
+
+function symbolExchangeKey(symbol: string, exchange?: string): string {
+  return `${symbol.trim().toUpperCase()}:${(exchange || "NSE").trim().toUpperCase()}`;
+}
+
+/**
+ * Parse Dhan `/marketfeed/ohlc` (or `/ltp`) payload into SYMBOL:EXCHANGE → quote.
+ * `idToKey` maps `SEGMENT:securityId` → `SYMBOL:EXCHANGE`.
+ */
+export function parseDhanMarketfeedQuotes(
+  payload: unknown,
+  idToKey: Map<string, string>
+): Map<string, DhanLiveQuote> {
+  const out = new Map<string, DhanLiveQuote>();
+  const root = payload as {
+    data?: Record<string, Record<string, Record<string, unknown>>>;
+  } | null;
+  const data = root?.data;
+  if (!data || typeof data !== "object") return out;
+
+  for (const [segment, byId] of Object.entries(data)) {
+    if (!byId || typeof byId !== "object") continue;
+    for (const [securityId, row] of Object.entries(byId)) {
+      const key =
+        idToKey.get(`${segment}:${securityId}`) ||
+        idToKey.get(`${segment}:${Number(securityId)}`);
+      if (!key || !row || typeof row !== "object") continue;
+      const ltp = num(row.last_price ?? row.lastPrice ?? row.ltp);
+      if (ltp <= 0) continue;
+      const ohlc = (row.ohlc as Record<string, unknown> | undefined) || undefined;
+      const close = num(ohlc?.close ?? row.close) || ltp;
+      const changePercent =
+        close > 0 ? ((ltp - close) / close) * 100 : 0;
+      out.set(key, { ltp, close, changePercent });
+    }
+  }
+  return out;
+}
+
+/**
+ * Live OHLC+LTP for symbols via Dhan access token (`POST /v2/marketfeed/ohlc`).
+ * Missing instruments are omitted — callers should fall back to Yahoo.
+ */
+export async function dhanGetQuotesForSymbols(
+  creds: DhanCredentials,
+  instruments: Array<{ symbol: string; exchange?: string }>
+): Promise<Map<string, DhanLiveQuote>> {
+  const unique = new Map<string, { symbol: string; exchange: string }>();
+  for (const item of instruments) {
+    const symbol = String(item.symbol || "")
+      .trim()
+      .toUpperCase();
+    if (!symbol) continue;
+    const exchange = (item.exchange || "NSE").trim().toUpperCase();
+    unique.set(symbolExchangeKey(symbol, exchange), { symbol, exchange });
+  }
+  if (unique.size === 0) return new Map();
+
+  const body: Record<string, number[]> = {};
+  const idToKey = new Map<string, string>();
+
+  await Promise.all(
+    [...unique.values()].map(async ({ symbol, exchange }) => {
+      const resolved = await resolveDhanSecurityId(symbol, exchange);
+      if (!resolved) return;
+      const idNum = Number(resolved.securityId);
+      if (!Number.isFinite(idNum) || idNum <= 0) return;
+      const seg = resolved.exchangeSegment || exchangeToDhanSegment(exchange);
+      if (!body[seg]) body[seg] = [];
+      if (!body[seg].includes(idNum)) body[seg].push(idNum);
+      const symKey = symbolExchangeKey(symbol, exchange);
+      idToKey.set(`${seg}:${idNum}`, symKey);
+      idToKey.set(`${seg}:${String(idNum)}`, symKey);
+    })
+  );
+
+  if (Object.keys(body).length === 0) return new Map();
+
+  const res = await dhanFetch<unknown>(creds, "/marketfeed/ohlc", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    // LTP-only fallback if OHLC endpoint rejects the payload.
+    const ltpRes = await dhanFetch<unknown>(creds, "/marketfeed/ltp", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    if (!ltpRes.ok) return new Map();
+    return parseDhanMarketfeedQuotes(ltpRes.data, idToKey);
+  }
+  return parseDhanMarketfeedQuotes(res.data, idToKey);
+}
+
 /**
  * Extend a still-valid Dhan Web access token by ~24h (invalidates the old one).
  * Must be called before expiry — typically every 12h from cron.
