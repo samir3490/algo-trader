@@ -666,13 +666,14 @@ function StrategiesPageContent() {
 
   const handleRunScanNow = async () => {
     setIsScanning(true);
-    setScanFeedback(null);
+    setScanFeedback("Running scan… this can take up to a few minutes.");
     try {
       const { getAuth } = await import("firebase/auth");
       const { app } = await import("@/lib/firebase");
       const auth = getAuth(app);
       const token = await auth.currentUser?.getIdToken();
       if (!token) {
+        setScanFeedback("Not signed in — refresh the page and try Run scan now again.");
         window.dispatchEvent(new CustomEvent("strategy-runner-force"));
         return;
       }
@@ -702,7 +703,7 @@ function StrategiesPageContent() {
         setScanFeedback(
           summary.tradesExecuted === 0 && summary.signalsFound > 0
             ? formatScanFeedback(summary)
-            : `Scan complete: ${summary.signalsFound} signal${summary.signalsFound !== 1 ? "s" : ""}, ${summary.tradesExecuted} trade${summary.tradesExecuted !== 1 ? "s" : ""} placed.`
+            : `Scan complete: ${summary.scanned} symbols · ${summary.signalsFound} signal${summary.signalsFound !== 1 ? "s" : ""} · ${summary.tradesExecuted} trade${summary.tradesExecuted !== 1 ? "s" : ""} placed.`
         );
         window.dispatchEvent(new CustomEvent("strategies-updated"));
         window.dispatchEvent(new CustomEvent("paper-trading-updated"));
@@ -710,10 +711,16 @@ function StrategiesPageContent() {
       } else {
         const msg =
           (data.error as string) ??
-          "Scan failed — check Audit logs or server configuration.";
+          `Scan failed (HTTP ${res.status}) — check Audit logs or Settings.`;
         setScanFeedback(msg);
         window.dispatchEvent(new CustomEvent("strategy-runner-force"));
       }
+    } catch (e) {
+      setScanFeedback(
+        e instanceof Error
+          ? `Scan failed: ${e.message}`
+          : "Scan failed — network or timeout. Try again or check Audit logs."
+      );
     } finally {
       setIsScanning(false);
     }
@@ -773,6 +780,11 @@ function StrategiesPageContent() {
             type="button"
             onClick={handleRunScanNow}
             disabled={isScanning || runningCount === 0}
+            title={
+              runningCount === 0
+                ? "Start at least one strategy first"
+                : "Run strategy scan now"
+            }
             className="inline-flex items-center gap-2 rounded-xl border border-emerald-600/50 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-900 transition-colors hover:bg-emerald-100 disabled:opacity-50"
           >
             {isScanning ? (
@@ -791,6 +803,34 @@ function StrategiesPageContent() {
           </button>
         </div>
       </div>
+
+      {scanFeedback && (
+        <div
+          className={cn(
+            "rounded-xl border px-4 py-3 text-sm",
+            isScanning
+              ? "border-emerald-300 bg-emerald-50 text-emerald-950"
+              : /fail|error|not signed|HTTP/i.test(scanFeedback)
+                ? "border-red-300 bg-red-50 text-red-950"
+                : "border-border bg-bg-secondary text-text-primary"
+          )}
+          role="status"
+        >
+          {isScanning && (
+            <Loader2 className="mr-2 inline h-4 w-4 animate-spin align-text-bottom" />
+          )}
+          {scanFeedback}
+          {!isScanning && (
+            <button
+              type="button"
+              className="ml-3 text-xs font-medium text-accent underline"
+              onClick={() => setSection("audit")}
+            >
+              View Audit / Last scan
+            </button>
+          )}
+        </div>
+      )}
 
       <StrategiesSectionNav
         active={pageSection}
@@ -853,7 +893,7 @@ function StrategiesPageContent() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-text-secondary">
             <CheckCircle2 className="inline h-3.5 w-3.5 text-emerald-400 mr-1 -mt-0.5" />
-            Auto scans every <strong className="text-text-primary">15 min</strong> (NSE hours).
+            Auto scans every <strong className="text-text-primary">30 min</strong> (NSE hours via Contabo).
             {lastCronAt && (
               <span className="text-emerald-400/90 ml-2">
                 Last cron:{" "}
