@@ -181,6 +181,35 @@ export function lockSymbolForToday(
   return { ...locks, [key]: todayIST() };
 }
 
+/**
+ * After any SELL (paper or live risk), mark the symbol so same-day rebuy
+ * gates fire on later scans. Live-only exits must call this too — they do
+ * not create paper trades, so trade-history checks alone are not enough.
+ */
+export function applyPostSellRebuyLocks(args: {
+  symbol: string;
+  exchange?: string;
+  soldThisRun: Set<string>;
+  symbolCooldownUntil: Record<string, number>;
+  symbolsLockedToday: Record<string, string>;
+  /** Optional: also set NO-BUY:SYMBOL:date dedupe key after sell. */
+  onLockToday?: (symbol: string) => void;
+  cooldownMinutes: number;
+}): Record<string, string> {
+  const exchange = args.exchange || "NSE";
+  const key = symKey(args.symbol, exchange);
+  args.soldThisRun.add(key);
+  if (!(args.cooldownMinutes > 0)) return args.symbolsLockedToday;
+  args.symbolCooldownUntil[key] =
+    Date.now() + args.cooldownMinutes * 60 * 1000;
+  args.onLockToday?.(args.symbol);
+  return lockSymbolForToday(
+    args.symbolsLockedToday,
+    args.symbol,
+    exchange
+  );
+}
+
 export function pruneSymbolLocksForToday(
   locks: Record<string, string> | undefined
 ): Record<string, string> {

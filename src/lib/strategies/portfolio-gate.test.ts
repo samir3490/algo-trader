@@ -1,6 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { canExecuteStrategyTrade } from "./portfolio-gate";
+import {
+  applyPostSellRebuyLocks,
+  canExecuteStrategyTrade,
+} from "./portfolio-gate";
 import { DEFAULT_SETTINGS } from "@/lib/firebase";
 import type { PaperTrade } from "@/lib/firebase";
 import { OWNER_MANUAL } from "@/lib/portfolio/types";
@@ -268,5 +271,45 @@ describe("canExecuteStrategyTrade", () => {
     });
     assert.equal(r.allowed, false);
     assert.match(r.reason ?? "", /Min hold/);
+  });
+});
+
+describe("applyPostSellRebuyLocks", () => {
+  it("locks symbol for today and sets cooldown after live-style sell", () => {
+    const soldThisRun = new Set<string>();
+    const symbolCooldownUntil: Record<string, number> = {};
+    const locked = applyPostSellRebuyLocks({
+      symbol: "BHARTIARTL",
+      exchange: "NSE",
+      soldThisRun,
+      symbolCooldownUntil,
+      symbolsLockedToday: {},
+      cooldownMinutes: 240,
+    });
+    assert.equal(soldThisRun.has("BHARTIARTL:NSE"), true);
+    assert.equal(locked["BHARTIARTL:NSE"], today);
+    assert.ok((symbolCooldownUntil["BHARTIARTL:NSE"] ?? 0) > Date.now());
+
+    const gate = canExecuteStrategyTrade("BUY", "BHARTIARTL", "NSE", {
+      holdings: [],
+      trades: [], // live-only sell: no paper trade history
+      settings: strictSettings,
+      soldThisRun: new Set(), // next scan
+      symbolsLockedToday: locked,
+      symbolCooldownUntil,
+    });
+    assert.equal(gate.allowed, false);
+    assert.match(gate.reason ?? "", /locked|Cooldown/i);
+  });
+
+  it("skips day lock when cooldown minutes are zero", () => {
+    const locked = applyPostSellRebuyLocks({
+      symbol: "DRREDDY",
+      soldThisRun: new Set(),
+      symbolCooldownUntil: {},
+      symbolsLockedToday: {},
+      cooldownMinutes: 0,
+    });
+    assert.deepEqual(locked, {});
   });
 });

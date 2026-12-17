@@ -90,8 +90,8 @@ import { formatScanAuditMessage, addScanDetail } from "@/lib/strategies/scan-dia
 import { writeSystemLog } from "@/lib/core/system-log";
 import { nowISTDateTimeString } from "@/lib/utils";
 import {
+  applyPostSellRebuyLocks,
   canExecuteStrategyTrade,
-  lockSymbolForToday,
   pruneSymbolLocksForToday,
 } from "@/lib/strategies/portfolio-gate";
 import { tradeExecutedAtMs } from "@/lib/paper-trades/normalize";
@@ -611,6 +611,10 @@ export async function runStrategiesForUser(
   const emailDedupe = new Set(existingEmailKeys);
   const paperRebuy = resolveRebuyGate(userSettings, "paper");
   const liveRebuy = resolveRebuyGate(userSettings, "live");
+  const postSellCooldownMinutes = Math.max(
+    paperRebuy.rebuyCooldownMinutes,
+    liveRebuy.rebuyCooldownMinutes
+  );
   // Keep persisted locks; each mode ignores them when its clear-locks flag is on.
   let symbolCooldownUntil: Record<string, number> = { ...loadedCooldown };
   let symbolsLockedToday: Record<string, string> = { ...loadedLocks };
@@ -618,6 +622,17 @@ export async function runStrategiesForUser(
   const soldThisRun = new Set<string>();
   /** Live symbols already sold this scan (paper-mirror or independent live risk). */
   const liveRiskSoldThisRun = new Set<string>();
+  const lockAfterSell = (symbol: string, exchange?: string) => {
+    symbolsLockedToday = applyPostSellRebuyLocks({
+      symbol,
+      exchange,
+      soldThisRun,
+      symbolCooldownUntil,
+      symbolsLockedToday,
+      cooldownMinutes: postSellCooldownMinutes,
+      onLockToday: (sym) => dedupe.add(executionNoBuyTodayKey(sym)),
+    });
+  };
   const digestLines: ScanDigestLine[] = [];
   const digestMode = useScanDigestEmail(userSettings);
   const diagnostics: ScanDiagnostics = {
@@ -949,22 +964,8 @@ export async function runStrategiesForUser(
       }
     }
 
-    const riskCooldownMs = Math.max(
-      paperRebuy.rebuyCooldownMinutes,
-      liveRebuy.rebuyCooldownMinutes
-    ) * 60 * 1000;
     for (const exit of riskResult.exits) {
-      const key = symKey(exit.symbol, exit.exchange);
-      soldThisRun.add(key);
-      if (riskCooldownMs > 0) {
-        symbolCooldownUntil[key] = Date.now() + riskCooldownMs;
-        symbolsLockedToday = lockSymbolForToday(
-          symbolsLockedToday,
-          exit.symbol,
-          exit.exchange
-        );
-        dedupe.add(executionNoBuyTodayKey(exit.symbol));
-      }
+      lockAfterSell(exit.symbol, exit.exchange);
       const matched = newRiskTrades.find(
         (t) =>
           t.symbol.toUpperCase() === exit.symbol.toUpperCase() &&
@@ -1026,6 +1027,9 @@ export async function runStrategiesForUser(
       for (const exit of liveRisk.exits) {
         diagnostics.liveSignals += 1;
         liveRiskSoldThisRun.add(exit.symbol.toUpperCase());
+        // Live-only risk sells never hit paper trades — must still set
+        // same-day NO-BUY lock or the next scan can rebuy (e.g. BHARTIARTL).
+        lockAfterSell(exit.symbol, exit.exchange);
         addScanDetail(
           diagnostics,
           "liveExec",
@@ -1848,20 +1852,7 @@ export async function runStrategiesForUser(
 
         paperState = ensurePositions(state);
         dedupe.add(executionDedupeKey(decision.symbol));
-        soldThisRun.add(key);
-        const sellCooldownMs = Math.max(
-          paperRebuy.rebuyCooldownMinutes,
-          liveRebuy.rebuyCooldownMinutes
-        ) * 60 * 1000;
-        if (sellCooldownMs > 0) {
-          symbolCooldownUntil[key] = Date.now() + sellCooldownMs;
-          symbolsLockedToday = lockSymbolForToday(
-            symbolsLockedToday,
-            decision.symbol,
-            exchange
-          );
-          dedupe.add(executionNoBuyTodayKey(decision.symbol));
-        }
+        lockAfterSell(decision.symbol, exchange);
         tradesExecuted += 1;
         addScanDetail(
           diagnostics,
