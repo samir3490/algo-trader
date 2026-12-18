@@ -6,7 +6,9 @@ import {
 } from "@/lib/firebase-admin";
 import { loadPrivateMarketsSnapshot } from "@/lib/private-markets/store";
 import {
+  clearPaperBook,
   loadPaperBook,
+  removePaperPosition,
   upsertPaperPosition,
 } from "@/lib/private-markets/paper-store";
 import {
@@ -119,6 +121,59 @@ export async function POST(request: NextRequest) {
     researchOnly: true,
     message: "Paper buy recorded (not a real order)",
     position: marked[0],
+    count: book.positions.length,
+  });
+}
+
+/**
+ * Remove one paper lot or clear all.
+ * Body: { opportunityId: string } | { clearAll: true }
+ */
+export async function DELETE(request: NextRequest) {
+  if (!isFirebaseAdminConfigured()) {
+    return NextResponse.json(
+      { error: "Firebase admin not configured" },
+      { status: 500 }
+    );
+  }
+  const uid = await requireUid(request);
+  if (!uid) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  let body: { opportunityId?: string; clearAll?: boolean } = {};
+  try {
+    body = await request.json();
+  } catch {
+    /* empty body ok for query param */
+  }
+  const opportunityId =
+    (body.opportunityId || "").trim() ||
+    request.nextUrl.searchParams.get("opportunityId") ||
+    "";
+  const clearAll =
+    body.clearAll === true ||
+    request.nextUrl.searchParams.get("clearAll") === "1";
+
+  const db = getAdminFirestore();
+  if (clearAll) {
+    const book = await clearPaperBook(db, uid);
+    return NextResponse.json({
+      researchOnly: true,
+      message: "All paper lots cleared",
+      count: book.positions.length,
+    });
+  }
+  if (!opportunityId) {
+    return NextResponse.json(
+      { error: "opportunityId or clearAll required" },
+      { status: 400 }
+    );
+  }
+  const book = await removePaperPosition(db, uid, opportunityId);
+  return NextResponse.json({
+    researchOnly: true,
+    message: "Paper lot removed",
     count: book.positions.length,
   });
 }

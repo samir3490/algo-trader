@@ -117,4 +117,21 @@ describe("analyzePrivateMarketItem", () => {
     assert.equal(a.dataConfidence, "Low");
     assert.equal(a.recommendation, "Insufficient data");
   });
+
+  it("flags Polymatech governance and forces Avoid", () => {
+    const a = analyzePrivateMarketItem({
+      ...base,
+      name: "Polymatech Electronics Limited",
+      gmp: 50,
+      gmpPct: 20,
+      subscriptionTimes: 5,
+      pe: 20,
+      segment: "Mainboard",
+      status: "Open",
+    });
+    assert.ok(a.redFlags.some((f) => /governance/i.test(f)));
+    assert.equal(a.recommendation, "Avoid");
+    assert.equal(a.strength.label, "Weak");
+    assert.ok(a.strength.score <= 40);
+  });
 });

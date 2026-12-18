@@ -52,3 +52,29 @@ export async function upsertPaperPosition(
   await savePaperBook(db, userId, next);
   return next;
 }
+
+export async function removePaperPosition(
+  db: Firestore,
+  userId: string,
+  opportunityId: string
+): Promise<PrivateMarketPaperBook> {
+  const book = await loadPaperBook(db, userId);
+  const next: PrivateMarketPaperBook = {
+    positions: book.positions.filter((p) => p.opportunityId !== opportunityId),
+    updatedAt: new Date().toISOString(),
+  };
+  await savePaperBook(db, userId, next);
+  return next;
+}
+
+export async function clearPaperBook(
+  db: Firestore,
+  userId: string
+): Promise<PrivateMarketPaperBook> {
+  const next: PrivateMarketPaperBook = {
+    positions: [],
+    updatedAt: new Date().toISOString(),
+  };
+  await savePaperBook(db, userId, next);
+  return next;
+}

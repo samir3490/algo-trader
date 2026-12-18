@@ -17,6 +17,7 @@ import type {
   RiskLevel,
   StrengthLabel,
 } from "@/lib/private-markets/types";
+import { PRIVATE_MARKET_KINDS } from "@/lib/private-markets/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -110,11 +111,9 @@ export async function GET(request: NextRequest) {
     markedPaper.map((p) => [p.opportunityId, p] as const)
   );
 
+  const kindSet = new Set<string>(PRIVATE_MARKET_KINDS);
   let items = snap.items
-    .filter(
-      (item) =>
-        item.kind === "ipo" || item.kind === "unlisted" || item.kind === "lvx"
-    )
+    .filter((item) => kindSet.has(item.kind))
     .map((item) => {
       const scored = toScoredPrivateMarketItem(item);
       const paper: MarkedPaperPosition | undefined = paperByOpp.get(item.id);

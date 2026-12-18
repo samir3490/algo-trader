@@ -1,16 +1,9 @@
 /** Research-only private-market / IPO opportunity (no apply/invest). */
 
-/** Live kinds with fetchers / sync today. */
-export type PrivateMarketKind = "ipo" | "unlisted" | "lvx";
-
-/**
- * Planned categories (Phase 2+). Not stored until a fetcher exists —
- * listed here so UI/docs stay aligned with the product roadmap.
- */
-export type PlannedInvestmentCategory =
-  | PrivateMarketKind
-  | "sme_ipo"
-  | "pre_ipo"
+export type PrivateMarketKind =
+  | "ipo"
+  | "unlisted"
+  | "lvx"
   | "corporate_bond"
   | "govt_bond"
   | "ncd"
@@ -51,6 +44,7 @@ export interface PrivateMarketItem {
   subscriptionTimes?: number;
   /** Issue size in ₹ crore */
   issueSizeCr?: number;
+  /** Raw size as published (may be share count on NSE) */
   issueSize?: number;
   lotSize?: number;
   minInvestment?: number;
@@ -68,6 +62,14 @@ export interface PrivateMarketItem {
   revenueGrowthPct?: number;
   /** Tracker “fire” / qualitative rating 1–5 */
   fireRating?: number;
+  /** Bond / NCD */
+  creditRating?: string;
+  yieldPct?: number;
+  couponPct?: number;
+  faceValue?: number;
+  /** REIT / InvIT */
+  nav?: number;
+  distributionYieldPct?: number;
   stage?: string;
   status?: string;
   sourceUrl: string;
@@ -95,6 +97,8 @@ export interface OpportunityAnalysis {
   recommendation: Recommendation;
   /** Serious concerns; when present may override label/score */
   redFlags: string[];
+  /** Softer negatives that still affect score / display */
+  cautionNotes: string[];
   investmentHorizon: string;
   /** Estimated min ticket when lot × price (or published) is known */
   minInvestmentEstimate?: number;
@@ -123,3 +127,16 @@ export interface PrivateMarketsSnapshot {
   items: PrivateMarketItem[];
   errors?: string[];
 }
+
+export const PRIVATE_MARKET_KINDS: PrivateMarketKind[] = [
+  "ipo",
+  "unlisted",
+  "lvx",
+  "corporate_bond",
+  "govt_bond",
+  "ncd",
+  "reit",
+  "invit",
+  "rights",
+  "buyback",
+];

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Building2,
   ExternalLink,
@@ -34,6 +34,13 @@ const FILTERS: { key: FilterKey; label: string }[] = [
   { key: "ipo", label: "IPO" },
   { key: "unlisted", label: "Unlisted" },
   { key: "lvx", label: "LVX" },
+  { key: "corporate_bond", label: "Corp bond" },
+  { key: "govt_bond", label: "Govt bond" },
+  { key: "ncd", label: "NCD" },
+  { key: "reit", label: "REIT" },
+  { key: "invit", label: "InvIT" },
+  { key: "rights", label: "Rights" },
+  { key: "buyback", label: "Buyback" },
 ];
 
 const STRENGTH_OPTS: { key: "" | StrengthLabel; label: string }[] = [
@@ -93,7 +100,21 @@ function kindClass(kind: string): string {
   if (kind === "ipo") return "bg-sky-50 text-sky-800 border border-sky-200";
   if (kind === "unlisted")
     return "bg-violet-50 text-violet-800 border border-violet-200";
-  return "bg-fuchsia-50 text-fuchsia-800 border border-fuchsia-200";
+  if (kind === "lvx")
+    return "bg-fuchsia-50 text-fuchsia-800 border border-fuchsia-200";
+  if (kind === "reit" || kind === "invit")
+    return "bg-teal-50 text-teal-800 border border-teal-200";
+  if (kind === "rights" || kind === "buyback")
+    return "bg-orange-50 text-orange-800 border border-orange-200";
+  return "bg-slate-50 text-slate-800 border border-slate-200";
+}
+
+function fmtLotIssue(row: ScoredPrivateMarketItem): string {
+  const parts: string[] = [];
+  if (row.lotSize != null) parts.push(`Lot ${row.lotSize}`);
+  if (row.issueSizeCr != null)
+    parts.push(`₹${row.issueSizeCr.toLocaleString("en-IN")} Cr`);
+  return parts.join(" · ") || "—";
 }
 
 function fmtNum(n?: number, digits = 1): string {
@@ -105,6 +126,29 @@ function fmtGmp(row: ScoredPrivateMarketItem): string {
   if (row.gmp == null) return "—";
   const pct = row.gmpPct != null ? ` (${fmtNum(row.gmpPct)}%)` : "";
   return `₹${row.gmp}${pct}`;
+}
+
+/** IPO: highest issue price; unlisted: mentioned / LTP price. */
+function fmtDisplayPrice(row: ScoredPrivateMarketItem): string {
+  if (row.kind === "ipo") {
+    if (row.priceHigh != null && Number.isFinite(row.priceHigh)) {
+      return `₹${row.priceHigh.toLocaleString("en-IN")}`;
+    }
+    if (row.priceText) return row.priceText;
+    return "—";
+  }
+  // Unlisted / LVX — mentioned or live mark
+  if (row.paper?.ltp != null && Number.isFinite(row.paper.ltp)) {
+    return `₹${row.paper.ltp.toLocaleString("en-IN")}`;
+  }
+  if (row.priceHigh != null && Number.isFinite(row.priceHigh)) {
+    return `₹${row.priceHigh.toLocaleString("en-IN")}`;
+  }
+  if (row.priceLow != null && Number.isFinite(row.priceLow)) {
+    return `₹${row.priceLow.toLocaleString("en-IN")}`;
+  }
+  if (row.priceText) return row.priceText;
+  return "—";
 }
 
 function fmtMoney(n?: number | null): string {
@@ -157,8 +201,20 @@ export default function IpoPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [buyingId, setBuyingId] = useState<string | null>(null);
+  const [sellingId, setSellingId] = useState<string | null>(null);
   const [buyMsg, setBuyMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const paperSummary = useMemo(() => {
+    const held = items.filter((i) => i.paper);
+    const invested = held.reduce((s, i) => s + (i.paper?.invested || 0), 0);
+    const current = held.reduce((s, i) => s + (i.paper?.currentValue || 0), 0);
+    const pnlPct =
+      invested > 0
+        ? Math.round(((current - invested) / invested) * 1000) / 10
+        : null;
+    return { count: held.length, invested, current, pnlPct };
+  }, [items]);
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -198,7 +254,7 @@ export default function IpoPage() {
   }, [load]);
 
   const paperBuy = async (row: ScoredPrivateMarketItem) => {
-    if (!user || buyingId) return;
+    if (!user || buyingId || sellingId) return;
     setBuyingId(row.id);
     setBuyMsg(null);
     try {
@@ -222,6 +278,54 @@ export default function IpoPage() {
       setBuyMsg(e instanceof Error ? e.message : "Paper buy failed");
     } finally {
       setBuyingId(null);
+    }
+  };
+
+  const paperSell = async (row: ScoredPrivateMarketItem) => {
+    if (!user || !row.paper || buyingId || sellingId) return;
+    setSellingId(row.id);
+    setBuyMsg(null);
+    try {
+      const res = await zerodhaFetch(user, "/api/ipo/paper", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ opportunityId: row.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBuyMsg(data.error || "Could not clear paper lot");
+        return;
+      }
+      setBuyMsg(`Cleared paper lot for ${row.name}`);
+      await load();
+    } catch (e) {
+      setBuyMsg(e instanceof Error ? e.message : "Could not clear paper lot");
+    } finally {
+      setSellingId(null);
+    }
+  };
+
+  const clearAllPaper = async () => {
+    if (!user || paperSummary.count === 0) return;
+    setSellingId("__all__");
+    setBuyMsg(null);
+    try {
+      const res = await zerodhaFetch(user, "/api/ipo/paper", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clearAll: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBuyMsg(data.error || "Could not clear paper book");
+        return;
+      }
+      setBuyMsg("All paper lots cleared");
+      await load();
+    } catch (e) {
+      setBuyMsg(e instanceof Error ? e.message : "Could not clear paper book");
+    } finally {
+      setSellingId(null);
     }
   };
 
@@ -281,6 +385,33 @@ export default function IpoPage() {
       {buyMsg && (
         <div className="rounded-xl border border-border bg-bg-secondary px-4 py-3 text-sm text-text-secondary">
           {buyMsg}
+        </div>
+      )}
+
+      {paperSummary.count > 0 && (
+        <div className="flex flex-col gap-2 rounded-xl border border-border bg-bg-secondary px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-sm text-text-secondary">
+            <span className="font-medium text-text-primary">
+              Paper book · {paperSummary.count} lot
+              {paperSummary.count === 1 ? "" : "s"}
+            </span>
+            <span className="mx-2 text-text-tertiary">·</span>
+            Invested {fmtMoney(paperSummary.invested)}
+            <span className="mx-2 text-text-tertiary">·</span>
+            Mark {fmtMoney(paperSummary.current)}
+            <span className="mx-2 text-text-tertiary">·</span>
+            <span className={pnlClass(paperSummary.pnlPct)}>
+              {fmtPnl(paperSummary.pnlPct)}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={!!sellingId}
+            onClick={() => void clearAllPaper()}
+            className="self-start rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-text-secondary hover:bg-bg-hover disabled:opacity-50"
+          >
+            {sellingId === "__all__" ? "Clearing…" : "Clear all paper"}
+          </button>
         </div>
       )}
 
@@ -488,9 +619,11 @@ export default function IpoPage() {
 
                 <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
                   <div>
-                    <p className="text-xs text-text-tertiary">Price</p>
+                    <p className="text-xs text-text-tertiary">
+                      {row.kind === "ipo" ? "High price" : "Price"}
+                    </p>
                     <p className="font-medium text-text-primary">
-                      {row.priceText || "—"}
+                      {fmtDisplayPrice(row)}
                     </p>
                   </div>
                   <div>
@@ -545,10 +678,10 @@ export default function IpoPage() {
                     </p>
                   </div>
                 </div>
-                <div className="mt-3">
+                <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    disabled={!!buyingId || !!row.paper}
+                    disabled={!!buyingId || !!sellingId || !!row.paper}
                     onClick={() => void paperBuy(row)}
                     className="rounded-lg border border-border bg-bg-tertiary px-3 py-1.5 text-xs font-medium text-text-primary disabled:opacity-50"
                   >
@@ -562,7 +695,22 @@ export default function IpoPage() {
                       "Paper buy"
                     )}
                   </button>
+                  {row.paper ? (
+                    <button
+                      type="button"
+                      disabled={!!buyingId || !!sellingId}
+                      onClick={() => void paperSell(row)}
+                      className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-text-secondary disabled:opacity-50"
+                    >
+                      {sellingId === row.id ? "Clearing…" : "Clear"}
+                    </button>
+                  ) : null}
                 </div>
+                {(row.cautionNotes?.length || 0) > 0 && (
+                  <p className="mt-2 text-xs text-amber-800">
+                    {row.cautionNotes.join(" · ")}
+                  </p>
+                )}
                 <p className="mt-3 text-sm leading-relaxed text-text-secondary">
                   {row.strength.reasons.join(" · ")}
                 </p>
@@ -582,6 +730,8 @@ export default function IpoPage() {
                 <tr>
                   <th className="px-4 py-3">Company</th>
                   <th className="px-3 py-3">Score</th>
+                  <th className="px-3 py-3">Price</th>
+                  <th className="px-3 py-3">Lot / size</th>
                   <th className="px-3 py-3">GMP</th>
                   <th className="px-3 py-3">Invested</th>
                   <th className="px-3 py-3">% P&amp;L</th>
@@ -631,6 +781,11 @@ export default function IpoPage() {
                             {row.redFlags[0]}
                           </p>
                         )}
+                        {(row.cautionNotes?.length || 0) > 0 && (
+                          <p className="mt-1 text-xs text-amber-800">
+                            {row.cautionNotes[0]}
+                          </p>
+                        )}
                       </div>
                     </td>
                     <td className="px-3 py-3 align-top">
@@ -648,6 +803,21 @@ export default function IpoPage() {
                           ? ` · L/LT ${fmtNum(row.listingGainScore, 0)}/${fmtNum(row.longTermScore, 0)}`
                           : ""}
                       </p>
+                    </td>
+                    <td className="px-3 py-3 align-top font-medium text-text-primary">
+                      {fmtDisplayPrice(row)}
+                      {row.kind === "ipo" &&
+                      row.priceHigh != null &&
+                      row.priceLow != null &&
+                      row.priceLow !== row.priceHigh ? (
+                        <p className="text-[11px] font-normal text-text-tertiary">
+                          Band ₹{row.priceLow.toLocaleString("en-IN")}–
+                          {row.priceHigh.toLocaleString("en-IN")}
+                        </p>
+                      ) : null}
+                    </td>
+                    <td className="px-3 py-3 align-top text-xs text-text-secondary">
+                      {fmtLotIssue(row)}
                     </td>
                     <td className="px-3 py-3 align-top font-medium text-text-primary">
                       {fmtGmp(row)}
@@ -687,20 +857,32 @@ export default function IpoPage() {
                       )}
                     </td>
                     <td className="px-3 py-3 align-top">
-                      <button
-                        type="button"
-                        disabled={!!buyingId || !!row.paper}
-                        onClick={() => void paperBuy(row)}
-                        className="rounded-md border border-border bg-bg-tertiary px-2.5 py-1 text-xs font-medium text-text-primary hover:bg-bg-hover disabled:cursor-default disabled:opacity-50"
-                      >
-                        {buyingId === row.id ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : row.paper ? (
-                          "Held"
-                        ) : (
-                          "Buy"
-                        )}
-                      </button>
+                      <div className="flex flex-col gap-1">
+                        <button
+                          type="button"
+                          disabled={!!buyingId || !!sellingId || !!row.paper}
+                          onClick={() => void paperBuy(row)}
+                          className="rounded-md border border-border bg-bg-tertiary px-2.5 py-1 text-xs font-medium text-text-primary hover:bg-bg-hover disabled:cursor-default disabled:opacity-50"
+                        >
+                          {buyingId === row.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : row.paper ? (
+                            "Held"
+                          ) : (
+                            "Buy"
+                          )}
+                        </button>
+                        {row.paper ? (
+                          <button
+                            type="button"
+                            disabled={!!buyingId || !!sellingId}
+                            onClick={() => void paperSell(row)}
+                            className="rounded-md border border-border px-2.5 py-1 text-xs text-text-secondary disabled:opacity-50"
+                          >
+                            {sellingId === row.id ? "…" : "Clear"}
+                          </button>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="max-w-xs px-4 py-3 align-top leading-relaxed text-text-secondary">
                       <p>{row.strength.reasons.slice(0, 3).join(" · ")}</p>
@@ -717,9 +899,10 @@ export default function IpoPage() {
             </table>
           </div>
           <p className="text-xs text-text-tertiary">
-            GMP is unofficial and may lag. Categories like bonds, REITs, InvITs,
-            rights and buybacks are planned — not live until licensed data sources
-            are wired.
+            GMP is unofficial and may lag. Bonds / REIT / InvIT / rights / buyback
+            filters are ready with scoring; rows appear when a source publishes
+            them (NSE InvIT/REIT issues are picked up on Refresh). Governance
+            watchlist entries (e.g. Polymatech) force Avoid.
           </p>
         </>
       )}

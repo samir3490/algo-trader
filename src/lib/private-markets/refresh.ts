@@ -13,6 +13,7 @@ import type {
   PrivateMarketItem,
   PrivateMarketsSnapshot,
 } from "@/lib/private-markets/types";
+import { toIssueSizeCr } from "@/lib/private-markets/issue-size";
 
 function mergeIpoRows(
   primary: PrivateMarketItem[],
@@ -29,7 +30,7 @@ function mergeIpoRows(
       byKey.set(key, row);
       continue;
     }
-    byKey.set(key, {
+    const merged: PrivateMarketItem = {
       ...existing,
       symbol: existing.symbol || row.symbol,
       subscriptionTimes:
@@ -46,11 +47,31 @@ function mergeIpoRows(
       priceHigh: existing.priceHigh ?? row.priceHigh,
       priceText: existing.priceText || row.priceText,
       issueSize: existing.issueSize ?? row.issueSize,
+      lotSize: existing.lotSize ?? row.lotSize,
       segment: existing.segment || row.segment,
+      kind: existing.kind !== "ipo" ? existing.kind : row.kind,
       raw: { ig: existing.raw, nse: row.raw },
-    });
+    };
+    const issueSizeCr =
+      existing.issueSizeCr ??
+      row.issueSizeCr ??
+      toIssueSizeCr({
+        issueSize: merged.issueSize,
+        priceHigh: merged.priceHigh,
+        priceLow: merged.priceLow,
+      });
+    if (issueSizeCr != null) merged.issueSizeCr = issueSizeCr;
+    byKey.set(key, merged);
   }
-  return [...byKey.values()];
+  return [...byKey.values()].map((row) => {
+    if (row.issueSizeCr != null) return row;
+    const cr = toIssueSizeCr({
+      issueSize: row.issueSize,
+      priceHigh: row.priceHigh,
+      priceLow: row.priceLow,
+    });
+    return cr != null ? { ...row, issueSizeCr: cr } : row;
+  });
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { PrivateMarketItem } from "@/lib/private-markets/types";
+import { toIssueSizeCr } from "@/lib/private-markets/issue-size";
 
 function num(v: unknown): number {
   const n = Number(v);
@@ -51,10 +52,20 @@ export async function fetchNseIpoItems(): Promise<PrivateMarketItem[]> {
       0;
     const issueSize = num(r.issueSize);
     const segment = String(r.segment || r.series || "Equity");
+    const issueSizeCr = toIssueSizeCr({
+      issueSize: issueSize > 0 ? issueSize : undefined,
+      priceHigh: band.high,
+      priceLow: band.low,
+    });
+    const issueType = String(r.issueType || "").toLowerCase();
+    let kind: PrivateMarketItem["kind"] = "ipo";
+    if (issueType.includes("invit")) kind = "invit";
+    else if (issueType.includes("reit")) kind = "reit";
+
     out.push({
-      id: `ipo:nse:${symbol || name.toLowerCase().replace(/\s+/g, "-")}`,
+      id: `${kind}:nse:${symbol || name.toLowerCase().replace(/\s+/g, "-")}`,
       name,
-      kind: "ipo",
+      kind,
       symbol: symbol || undefined,
       segment,
       priceText: band.text,
@@ -64,6 +75,7 @@ export async function fetchNseIpoItems(): Promise<PrivateMarketItem[]> {
       closeDate: String(r.issueEndDate || r.orderEndDate || ""),
       ...(sub > 0 ? { subscriptionTimes: sub } : {}),
       ...(issueSize > 0 ? { issueSize } : {}),
+      ...(issueSizeCr != null ? { issueSizeCr } : {}),
       status: String(r.status || "Active"),
       stage: String(r.issueType || ""),
       sourceUrl: `https://www.nseindia.com/market-data/all-upcoming-issues-ipo`,

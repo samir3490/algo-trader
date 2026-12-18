@@ -8,6 +8,11 @@ import type {
   StrengthLabel,
   StrengthScore,
 } from "@/lib/private-markets/types";
+import {
+  governanceFlagsForName,
+  textualNegativeFlags,
+} from "@/lib/private-markets/governance-flags";
+import { toIssueSizeCr } from "@/lib/private-markets/issue-size";
 
 function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n));
@@ -32,15 +37,14 @@ function isMainboard(segment?: string): boolean {
   return s.includes("main") || s.includes("equity");
 }
 
-/** Prefer issueSizeCr; fall back to issueSize when it looks like ₹ Cr. */
+/** Prefer issueSizeCr; convert NSE share-count issueSize when needed. */
 export function resolvedIssueSizeCr(item: PrivateMarketItem): number | undefined {
-  if (item.issueSizeCr != null && Number.isFinite(item.issueSizeCr)) {
-    return item.issueSizeCr;
-  }
-  if (item.issueSize != null && Number.isFinite(item.issueSize) && item.issueSize > 0) {
-    return item.issueSize;
-  }
-  return undefined;
+  return toIssueSizeCr({
+    issueSizeCr: item.issueSizeCr,
+    issueSize: item.issueSize,
+    priceHigh: item.priceHigh,
+    priceLow: item.priceLow,
+  });
 }
 
 function estimateMinInvestment(item: PrivateMarketItem): number | undefined {
@@ -54,29 +58,42 @@ function estimateMinInvestment(item: PrivateMarketItem): number | undefined {
 }
 
 function countKnownFields(item: PrivateMarketItem): { known: number; relevant: number } {
-  const fields: (keyof PrivateMarketItem)[] =
-    item.kind === "ipo"
-      ? [
-          "gmp",
-          "gmpPct",
-          "subscriptionTimes",
-          "pe",
-          "fireRating",
-          "segment",
-          "status",
-          "issueSizeCr",
-          "lotSize",
-          "openDate",
-          "closeDate",
-        ]
-      : item.kind === "unlisted"
-        ? ["pe", "pb", "roe", "roce", "pat", "priceHigh", "priceLow", "priceText"]
-        : ["stage", "sector", "roe", "minInvestment", "notes", "priceText"];
+  const byKind: Record<string, (keyof PrivateMarketItem)[]> = {
+    ipo: [
+      "gmp",
+      "gmpPct",
+      "subscriptionTimes",
+      "pe",
+      "fireRating",
+      "segment",
+      "status",
+      "issueSizeCr",
+      "lotSize",
+      "openDate",
+      "closeDate",
+    ],
+    unlisted: ["pe", "pb", "roe", "roce", "pat", "priceHigh", "priceLow", "priceText"],
+    lvx: ["stage", "sector", "roe", "minInvestment", "notes", "priceText"],
+    corporate_bond: ["creditRating", "yieldPct", "couponPct", "faceValue", "priceText"],
+    govt_bond: ["yieldPct", "couponPct", "faceValue", "priceText"],
+    ncd: ["creditRating", "yieldPct", "couponPct", "faceValue", "priceText"],
+    reit: ["nav", "distributionYieldPct", "pe", "priceHigh", "priceText"],
+    invit: ["nav", "distributionYieldPct", "pe", "priceHigh", "priceText"],
+    rights: ["priceHigh", "priceLow", "subscriptionTimes", "openDate", "closeDate"],
+    buyback: ["priceHigh", "openDate", "closeDate", "status", "notes"],
+  };
+  const fields = byKind[item.kind] || ["priceText", "notes", "status"];
 
   let known = 0;
   for (const key of fields) {
     const v = item[key];
     if (v != null && v !== "") known += 1;
+  }
+  // Count normalized issue size too
+  if (resolvedIssueSizeCr(item) != null && !fields.includes("issueSizeCr")) {
+    /* no-op for count */
+  } else if (resolvedIssueSizeCr(item) != null && item.issueSizeCr == null) {
+    known += 1;
   }
   return { known, relevant: fields.length };
 }
@@ -91,7 +108,9 @@ function dataConfidenceFor(item: PrivateMarketItem): DataConfidence {
 
 /** Mandatory red flags from available fields only — never invents facts. */
 export function collectRedFlags(item: PrivateMarketItem): string[] {
-  const flags: string[] = [];
+  const flags: string[] = [
+    ...governanceFlagsForName(item.name),
+  ];
 
   if (item.kind === "ipo") {
     if (
@@ -131,7 +150,36 @@ export function collectRedFlags(item: PrivateMarketItem): string[] {
     }
   }
 
-  return flags;
+  if (
+    item.kind === "corporate_bond" ||
+    item.kind === "ncd"
+  ) {
+    const rating = (item.creditRating || "").toUpperCase();
+    if (rating && /BB|B\b|C\b|D\b|DEFAULT/.test(rating)) {
+      flags.push(`Weak / speculative credit rating (${item.creditRating})`);
+    }
+  }
+
+  // Serious textual negatives from notes become hard flags
+  for (const t of textualNegativeFlags(item)) {
+    if (/governance|fraud|insolvency|default/i.test(t)) flags.push(t);
+  }
+
+  return Array.from(new Set(flags));
+}
+
+export function collectCautionNotes(item: PrivateMarketItem): string[] {
+  const notes: string[] = [];
+  for (const t of textualNegativeFlags(item)) {
+    if (!/governance|fraud|insolvency|default/i.test(t)) notes.push(t);
+  }
+  if (item.kind === "ipo" && isSme(item.segment)) {
+    notes.push("SME board — higher volatility / disclosure risk");
+  }
+  if (item.fireRating != null && item.fireRating <= 2) {
+    notes.push(`Low tracker rating ${item.fireRating}/5`);
+  }
+  return Array.from(new Set(notes));
 }
 
 function scoreIpoListingGain(item: PrivateMarketItem): number {
@@ -395,6 +443,122 @@ function scoreLvx(item: PrivateMarketItem): StrengthScore {
   };
 }
 
+function scoreBondLike(item: PrivateMarketItem): StrengthScore {
+  let score = 45;
+  const reasons: string[] = [];
+  const rating = (item.creditRating || "").toUpperCase();
+  if (rating.includes("AAA")) {
+    score += 25;
+    reasons.push(`Credit ${item.creditRating}`);
+  } else if (rating.includes("AA")) {
+    score += 18;
+    reasons.push(`Credit ${item.creditRating}`);
+  } else if (rating.includes("A")) {
+    score += 10;
+    reasons.push(`Credit ${item.creditRating}`);
+  } else if (rating) {
+    score -= 8;
+    reasons.push(`Credit ${item.creditRating}`);
+  } else {
+    reasons.push("Credit rating not available");
+  }
+  if (item.yieldPct != null) {
+    if (item.yieldPct >= 8 && item.yieldPct <= 12) {
+      score += 12;
+      reasons.push(`Yield ${item.yieldPct}%`);
+    } else if (item.yieldPct > 14) {
+      score -= 6;
+      reasons.push(`Very high yield ${item.yieldPct}% (risk premium?)`);
+    } else if (item.yieldPct > 0) {
+      score += 4;
+      reasons.push(`Yield ${item.yieldPct}%`);
+    }
+  }
+  if (item.kind === "govt_bond") {
+    score += 10;
+    reasons.push("Sovereign / govt-linked");
+  }
+  if (reasons.length === 0) reasons.push("Limited bond fields — review offer document");
+  score = clamp(Math.round(score), 0, 100);
+  return { score, label: labelFor(score), reasons: reasons.slice(0, 4) };
+}
+
+function scoreReitLike(item: PrivateMarketItem): StrengthScore {
+  let score = 42;
+  const reasons: string[] = [];
+  if (item.distributionYieldPct != null) {
+    if (item.distributionYieldPct >= 6 && item.distributionYieldPct <= 10) {
+      score += 18;
+      reasons.push(`Distribution yield ${item.distributionYieldPct}%`);
+    } else if (item.distributionYieldPct > 0) {
+      score += 8;
+      reasons.push(`Distribution yield ${item.distributionYieldPct}%`);
+    }
+  }
+  if (item.nav != null && item.priceHigh != null && item.nav > 0) {
+    const premium = ((item.priceHigh - item.nav) / item.nav) * 100;
+    if (premium <= 5) {
+      score += 12;
+      reasons.push(`Near NAV (${premium.toFixed(1)}%)`);
+    } else if (premium > 20) {
+      score -= 10;
+      reasons.push(`Rich vs NAV (+${premium.toFixed(1)}%)`);
+    } else {
+      reasons.push(`Vs NAV ${premium.toFixed(1)}%`);
+    }
+  }
+  if (item.pe != null && item.pe > 0 && item.pe <= 20) {
+    score += 8;
+    reasons.push(`P/E ${item.pe}`);
+  }
+  if (reasons.length === 0) reasons.push("REIT/InvIT metrics thin — check offer docs");
+  score = clamp(Math.round(score), 0, 100);
+  return { score, label: labelFor(score), reasons: reasons.slice(0, 4) };
+}
+
+function scoreRights(item: PrivateMarketItem): StrengthScore {
+  let score = 40;
+  const reasons: string[] = [];
+  if (item.priceHigh != null && item.priceLow != null && item.priceLow > 0) {
+    const discount =
+      ((item.priceHigh - item.priceLow) / item.priceHigh) * 100;
+    // For rights, priceHigh may be cum-rights / offer varies — use notes when present
+    reasons.push(`Price band ₹${item.priceLow}–${item.priceHigh}`);
+    if (discount > 0) score += 6;
+  } else if (item.priceText) {
+    reasons.push(`Price ${item.priceText}`);
+    score += 4;
+  }
+  if (isOpenStatus(item.status)) {
+    score += 8;
+    reasons.push("Rights window open");
+  }
+  if (item.subscriptionTimes != null && item.subscriptionTimes >= 1) {
+    score += 10;
+    reasons.push(`Subscribed ${item.subscriptionTimes.toFixed(2)}x`);
+  }
+  if (reasons.length === 0) reasons.push("Rights issue — verify entitlement & ratio");
+  score = clamp(Math.round(score), 0, 100);
+  return { score, label: labelFor(score), reasons: reasons.slice(0, 4) };
+}
+
+function scoreBuyback(item: PrivateMarketItem): StrengthScore {
+  let score = 48;
+  const reasons: string[] = [];
+  if (item.priceHigh != null) {
+    score += 10;
+    reasons.push(`Buyback price ₹${item.priceHigh}`);
+  }
+  if (isOpenStatus(item.status)) {
+    score += 10;
+    reasons.push("Buyback open");
+  }
+  if (item.notes) reasons.push(item.notes.slice(0, 80));
+  if (reasons.length === 0) reasons.push("Buyback — check tender ratio & tax");
+  score = clamp(Math.round(score), 0, 100);
+  return { score, label: labelFor(score), reasons: reasons.slice(0, 4) };
+}
+
 /** Transparent rule scorecard using GMP, demand, and fundamentals. */
 export function scorePrivateMarketItem(item: PrivateMarketItem): StrengthScore {
   switch (item.kind) {
@@ -404,6 +568,17 @@ export function scorePrivateMarketItem(item: PrivateMarketItem): StrengthScore {
       return scoreUnlisted(item);
     case "lvx":
       return scoreLvx(item);
+    case "corporate_bond":
+    case "govt_bond":
+    case "ncd":
+      return scoreBondLike(item);
+    case "reit":
+    case "invit":
+      return scoreReitLike(item);
+    case "rights":
+      return scoreRights(item);
+    case "buyback":
+      return scoreBuyback(item);
     default:
       return { score: 40, label: "Watch", reasons: ["Unknown kind"] };
   }
@@ -425,9 +600,27 @@ function riskFor(
 }
 
 function horizonFor(item: PrivateMarketItem): string {
-  if (item.kind === "ipo") return "Listing / 6–18 months";
-  if (item.kind === "unlisted") return "Medium–long (illiquid)";
-  return "Long (private / lock-up)";
+  switch (item.kind) {
+    case "ipo":
+      return "Listing / 6–18 months";
+    case "unlisted":
+      return "Medium–long (illiquid)";
+    case "lvx":
+      return "Long (private / lock-up)";
+    case "corporate_bond":
+    case "govt_bond":
+    case "ncd":
+      return "Hold to maturity / secondary";
+    case "reit":
+    case "invit":
+      return "Income + medium–long";
+    case "rights":
+      return "Short (rights window)";
+    case "buyback":
+      return "Short (tender window)";
+    default:
+      return "Review terms";
+  }
 }
 
 function capitalBlockingNote(item: PrivateMarketItem): string | undefined {
@@ -448,6 +641,12 @@ function capitalBlockingNote(item: PrivateMarketItem): string | undefined {
   }
   if (item.kind === "lvx") {
     return "Private deals often have lock-ups; check LVX deal terms";
+  }
+  if (item.kind === "rights") {
+    return "Rights require applying with capital during the offer window";
+  }
+  if (item.kind === "buyback") {
+    return "Tendered shares are blocked until buyback settles";
   }
   return undefined;
 }
@@ -483,7 +682,19 @@ export function analyzePrivateMarketItem(
   item: PrivateMarketItem
 ): OpportunityAnalysis {
   const redFlags = collectRedFlags(item);
+  const cautionNotes = collectCautionNotes(item);
   let strength = scorePrivateMarketItem(item);
+  if (cautionNotes.length && redFlags.length === 0) {
+    const adjusted = clamp(strength.score - cautionNotes.length * 4, 0, 100);
+    strength = {
+      score: adjusted,
+      label: labelFor(adjusted),
+      reasons: [
+        ...cautionNotes.slice(0, 1).map((c) => `Caution: ${c}`),
+        ...strength.reasons,
+      ].slice(0, 4),
+    };
+  }
   strength = applyRedFlagOverride(strength, redFlags);
   const dataConfidence = dataConfidenceFor(item);
   const listingGainScore =
@@ -498,6 +709,7 @@ export function analyzePrivateMarketItem(
     dataConfidence,
     recommendation: recommendationFor(strength, redFlags, dataConfidence),
     redFlags,
+    cautionNotes,
     investmentHorizon: horizonFor(item),
     minInvestmentEstimate: estimateMinInvestment(item),
     capitalBlockingNote: capitalBlockingNote(item),
