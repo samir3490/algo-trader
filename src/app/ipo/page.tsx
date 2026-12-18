@@ -107,10 +107,34 @@ function fmtGmp(row: ScoredPrivateMarketItem): string {
   return `₹${row.gmp}${pct}`;
 }
 
-function fmtMoney(n?: number): string {
+function fmtMoney(n?: number | null): string {
   if (n == null || !Number.isFinite(n)) return "—";
   if (n >= 100000) return `₹${(n / 100000).toFixed(1)}L`;
   return `₹${n.toLocaleString("en-IN")}`;
+}
+
+function fmtPnl(pct?: number | null): string {
+  if (pct == null || !Number.isFinite(pct)) return "—";
+  const sign = pct > 0 ? "+" : "";
+  return `${sign}${pct.toFixed(1)}%`;
+}
+
+function opportunityDates(row: ScoredPrivateMarketItem): string {
+  const parts: string[] = [];
+  if (row.openDate) parts.push(`Open ${row.openDate}`);
+  if (row.closeDate) parts.push(`Close ${row.closeDate}`);
+  if (row.listingDate) parts.push(`List ${row.listingDate}`);
+  if (row.paper?.boughtAt) {
+    parts.push(`Bought ${formatDateTimeCompactIST(row.paper.boughtAt)}`);
+  }
+  return parts.join(" · ");
+}
+
+function pnlClass(pct?: number | null): string {
+  if (pct == null || !Number.isFinite(pct)) return "text-text-tertiary";
+  if (pct > 0) return "text-emerald-700 font-medium";
+  if (pct < 0) return "text-rose-700 font-medium";
+  return "text-text-secondary";
 }
 
 const selectClass =
@@ -132,6 +156,8 @@ export default function IpoPage() {
   const [errors, setErrors] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [buyingId, setBuyingId] = useState<string | null>(null);
+  const [buyMsg, setBuyMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -170,6 +196,34 @@ export default function IpoPage() {
     setLoading(true);
     void load();
   }, [load]);
+
+  const paperBuy = async (row: ScoredPrivateMarketItem) => {
+    if (!user || buyingId) return;
+    setBuyingId(row.id);
+    setBuyMsg(null);
+    try {
+      const res = await zerodhaFetch(user, "/api/ipo/paper", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ opportunityId: row.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBuyMsg(data.error || "Paper buy failed");
+        return;
+      }
+      setBuyMsg(
+        data.position?.notes ||
+          data.message ||
+          "Paper buy recorded (not a real order)"
+      );
+      await load();
+    } catch (e) {
+      setBuyMsg(e instanceof Error ? e.message : "Paper buy failed");
+    } finally {
+      setBuyingId(null);
+    }
+  };
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
@@ -216,13 +270,19 @@ export default function IpoPage() {
       </div>
 
       <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-        <p className="font-medium">Explicit approval required for any real action</p>
+        <p className="font-medium">Paper Buy is tracking only — not a real order</p>
         <p className="mt-0.5 text-amber-900/90">
-          This tab never submits IPO applications or executes investments. GMP is
-          unofficial grey-market data — use source links and timestamps before
-          deciding.
+          IPO paper buy = 1 lot at issue price. Unlisted = 1 share at UnlistedZone
+          LTP. Use Invested / % P&amp;L later to check if your score signals were
+          useful. This tab never applies to an IPO or places a broker trade.
         </p>
       </div>
+
+      {buyMsg && (
+        <div className="rounded-xl border border-border bg-bg-secondary px-4 py-3 text-sm text-text-secondary">
+          {buyMsg}
+        </div>
+      )}
 
       {errors.length > 0 && (
         <div className="rounded-xl border border-border bg-bg-secondary px-4 py-3 text-sm text-text-secondary">
@@ -376,6 +436,11 @@ export default function IpoPage() {
                     <p className="truncate font-semibold text-text-primary">
                       {row.name}
                     </p>
+                    {opportunityDates(row) ? (
+                      <p className="mt-1 text-xs leading-snug text-text-secondary">
+                        {opportunityDates(row)}
+                      </p>
+                    ) : null}
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       <span
                         className={cn(
@@ -467,6 +532,36 @@ export default function IpoPage() {
                       </div>
                     </>
                   )}
+                  <div>
+                    <p className="text-xs text-text-tertiary">Invested</p>
+                    <p className="font-medium text-text-primary">
+                      {fmtMoney(row.paper?.invested)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-text-tertiary">% P&amp;L</p>
+                    <p className={cn("font-medium", pnlClass(row.paper?.pnlPct))}>
+                      {fmtPnl(row.paper?.pnlPct)}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    disabled={!!buyingId || !!row.paper}
+                    onClick={() => void paperBuy(row)}
+                    className="rounded-lg border border-border bg-bg-tertiary px-3 py-1.5 text-xs font-medium text-text-primary disabled:opacity-50"
+                  >
+                    {buyingId === row.id ? (
+                      <span className="inline-flex items-center gap-1">
+                        <Loader2 className="h-3 w-3 animate-spin" /> Buying…
+                      </span>
+                    ) : row.paper ? (
+                      "Paper held"
+                    ) : (
+                      "Paper buy"
+                    )}
+                  </button>
                 </div>
                 <p className="mt-3 text-sm leading-relaxed text-text-secondary">
                   {row.strength.reasons.join(" · ")}
@@ -487,12 +582,10 @@ export default function IpoPage() {
                 <tr>
                   <th className="px-4 py-3">Company</th>
                   <th className="px-3 py-3">Score</th>
-                  <th className="px-3 py-3">List / LT</th>
-                  <th className="px-3 py-3">Risk</th>
-                  <th className="px-3 py-3">Rec</th>
                   <th className="px-3 py-3">GMP</th>
-                  <th className="px-3 py-3">Sub</th>
-                  <th className="px-3 py-3">Min</th>
+                  <th className="px-3 py-3">Invested</th>
+                  <th className="px-3 py-3">% P&amp;L</th>
+                  <th className="px-3 py-3">Buy</th>
                   <th className="px-4 py-3">Why</th>
                 </tr>
               </thead>
@@ -512,6 +605,11 @@ export default function IpoPage() {
                         >
                           {row.name}
                         </a>
+                        {opportunityDates(row) ? (
+                          <p className="mt-1 text-xs leading-snug text-text-secondary">
+                            {opportunityDates(row)}
+                          </p>
+                        ) : null}
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           <span
                             className={cn(
@@ -544,33 +642,65 @@ export default function IpoPage() {
                       >
                         {row.strength.label} {row.strength.score}
                       </span>
-                    </td>
-                    <td className="px-3 py-3 align-top text-text-primary">
-                      {row.kind === "ipo"
-                        ? `${fmtNum(row.listingGainScore, 0)} / ${fmtNum(row.longTermScore, 0)}`
-                        : "—"}
-                    </td>
-                    <td
-                      className={cn(
-                        "px-3 py-3 align-top text-xs",
-                        riskClass(row.riskLevel)
-                      )}
-                    >
-                      {row.riskLevel}
-                    </td>
-                    <td className="px-3 py-3 align-top text-xs text-text-secondary">
-                      {row.recommendation}
+                      <p className="mt-1 text-[11px] text-text-tertiary">
+                        {row.riskLevel} · {row.recommendation}
+                        {row.kind === "ipo"
+                          ? ` · L/LT ${fmtNum(row.listingGainScore, 0)}/${fmtNum(row.longTermScore, 0)}`
+                          : ""}
+                      </p>
                     </td>
                     <td className="px-3 py-3 align-top font-medium text-text-primary">
                       {fmtGmp(row)}
                     </td>
                     <td className="px-3 py-3 align-top text-text-primary">
-                      {row.subscriptionTimes != null
-                        ? `${fmtNum(row.subscriptionTimes)}x`
-                        : "—"}
+                      {row.paper ? (
+                        <div>
+                          <p className="font-medium">
+                            {fmtMoney(row.paper.invested)}
+                          </p>
+                          <p className="text-[11px] text-text-tertiary">
+                            {row.paper.qty} @ ₹{fmtNum(row.paper.buyPrice, 0)}
+                          </p>
+                        </div>
+                      ) : (
+                        "—"
+                      )}
                     </td>
-                    <td className="px-3 py-3 align-top text-text-primary">
-                      {fmtMoney(row.minInvestmentEstimate)}
+                    <td
+                      className={cn(
+                        "px-3 py-3 align-top",
+                        pnlClass(row.paper?.pnlPct)
+                      )}
+                    >
+                      {row.paper ? (
+                        <div>
+                          <p>{fmtPnl(row.paper.pnlPct)}</p>
+                          <p className="text-[11px] font-normal text-text-tertiary">
+                            LTP {fmtMoney(row.paper.ltp)}
+                            {row.paper.markSource
+                              ? ` · ${row.paper.markSource}`
+                              : ""}
+                          </p>
+                        </div>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="px-3 py-3 align-top">
+                      <button
+                        type="button"
+                        disabled={!!buyingId || !!row.paper}
+                        onClick={() => void paperBuy(row)}
+                        className="rounded-md border border-border bg-bg-tertiary px-2.5 py-1 text-xs font-medium text-text-primary hover:bg-bg-hover disabled:cursor-default disabled:opacity-50"
+                      >
+                        {buyingId === row.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : row.paper ? (
+                          "Held"
+                        ) : (
+                          "Buy"
+                        )}
+                      </button>
                     </td>
                     <td className="max-w-xs px-4 py-3 align-top leading-relaxed text-text-secondary">
                       <p>{row.strength.reasons.slice(0, 3).join(" · ")}</p>
@@ -578,9 +708,6 @@ export default function IpoPage() {
                         {row.sourceName}
                         {row.fetchedAt
                           ? ` · ${formatDateTimeCompactIST(row.fetchedAt)}`
-                          : ""}
-                        {row.capitalBlockingNote
-                          ? ` · ${row.capitalBlockingNote}`
                           : ""}
                       </p>
                     </td>

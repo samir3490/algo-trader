@@ -7,6 +7,9 @@ import {
 import { loadPrivateMarketsSnapshot } from "@/lib/private-markets/store";
 import { refreshPublicPrivateMarkets } from "@/lib/private-markets/refresh";
 import { toScoredPrivateMarketItem } from "@/lib/private-markets/scorecard";
+import { loadPaperBook } from "@/lib/private-markets/paper-store";
+import { markPaperPositions } from "@/lib/private-markets/paper-mark";
+import type { MarkedPaperPosition } from "@/lib/private-markets/paper-types";
 import type {
   DataConfidence,
   PrivateMarketKind,
@@ -94,12 +97,29 @@ export async function GET(request: NextRequest) {
   const sort = (sp.get("sort") as SortKey) || "score";
   const redFlagsOnly = sp.get("redFlags") === "1";
 
+  const book = await loadPaperBook(db, uid);
+  const markedPaper = await markPaperPositions(
+    book.positions,
+    snap.items,
+    {
+      // Live scrape only held unlisted names (usually few)
+      refreshUnlistedLtp: true,
+    }
+  );
+  const paperByOpp = new Map(
+    markedPaper.map((p) => [p.opportunityId, p] as const)
+  );
+
   let items = snap.items
     .filter(
       (item) =>
         item.kind === "ipo" || item.kind === "unlisted" || item.kind === "lvx"
     )
-    .map(toScoredPrivateMarketItem);
+    .map((item) => {
+      const scored = toScoredPrivateMarketItem(item);
+      const paper: MarkedPaperPosition | undefined = paperByOpp.get(item.id);
+      return paper ? { ...scored, paper } : scored;
+    });
 
   if (kind && kind !== "all") {
     items = items.filter((i) => i.kind === kind);
@@ -168,6 +188,7 @@ export async function GET(request: NextRequest) {
     errors: snap.errors || [],
     count: items.length,
     researchOnly: true,
+    paperPositions: markedPaper,
     items,
   });
 }

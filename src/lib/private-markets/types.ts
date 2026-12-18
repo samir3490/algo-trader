@@ -103,7 +103,19 @@ export interface OpportunityAnalysis {
 
 export interface ScoredPrivateMarketItem
   extends PrivateMarketItem,
-    OpportunityAnalysis {}
+    OpportunityAnalysis {
+  /** Present when the user recorded a dummy paper buy on this row. */
+  paper?: {
+    qty: number;
+    buyPrice: number;
+    invested: number;
+    boughtAt: string;
+    ltp: number | null;
+    pnlPct: number | null;
+    currentValue: number | null;
+    markSource?: string;
+  };
+}
 
 export interface PrivateMarketsSnapshot {
   fetchedAt: string;
