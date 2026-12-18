@@ -1,5 +1,10 @@
 import type {
+  DataConfidence,
+  OpportunityAnalysis,
   PrivateMarketItem,
+  Recommendation,
+  RiskLevel,
+  ScoredPrivateMarketItem,
   StrengthLabel,
   StrengthScore,
 } from "@/lib/private-markets/types";
@@ -12,6 +17,168 @@ function labelFor(score: number): StrengthLabel {
   if (score >= 70) return "Strong";
   if (score >= 45) return "Watch";
   return "Weak";
+}
+
+function isOpenStatus(status?: string): boolean {
+  return (status || "").toLowerCase() === "open";
+}
+
+function isSme(segment?: string): boolean {
+  return (segment || "").toUpperCase().includes("SME");
+}
+
+function isMainboard(segment?: string): boolean {
+  const s = (segment || "").toLowerCase();
+  return s.includes("main") || s.includes("equity");
+}
+
+/** Prefer issueSizeCr; fall back to issueSize when it looks like ₹ Cr. */
+export function resolvedIssueSizeCr(item: PrivateMarketItem): number | undefined {
+  if (item.issueSizeCr != null && Number.isFinite(item.issueSizeCr)) {
+    return item.issueSizeCr;
+  }
+  if (item.issueSize != null && Number.isFinite(item.issueSize) && item.issueSize > 0) {
+    return item.issueSize;
+  }
+  return undefined;
+}
+
+function estimateMinInvestment(item: PrivateMarketItem): number | undefined {
+  if (item.minInvestment != null && item.minInvestment > 0) return item.minInvestment;
+  const lot = item.lotSize;
+  const px = item.priceHigh ?? item.priceLow;
+  if (lot != null && lot > 0 && px != null && px > 0) {
+    return Math.round(lot * px);
+  }
+  return undefined;
+}
+
+function countKnownFields(item: PrivateMarketItem): { known: number; relevant: number } {
+  const fields: (keyof PrivateMarketItem)[] =
+    item.kind === "ipo"
+      ? [
+          "gmp",
+          "gmpPct",
+          "subscriptionTimes",
+          "pe",
+          "fireRating",
+          "segment",
+          "status",
+          "issueSizeCr",
+          "lotSize",
+          "openDate",
+          "closeDate",
+        ]
+      : item.kind === "unlisted"
+        ? ["pe", "pb", "roe", "roce", "pat", "priceHigh", "priceLow", "priceText"]
+        : ["stage", "sector", "roe", "minInvestment", "notes", "priceText"];
+
+  let known = 0;
+  for (const key of fields) {
+    const v = item[key];
+    if (v != null && v !== "") known += 1;
+  }
+  return { known, relevant: fields.length };
+}
+
+function dataConfidenceFor(item: PrivateMarketItem): DataConfidence {
+  const { known, relevant } = countKnownFields(item);
+  const ratio = relevant > 0 ? known / relevant : 0;
+  if (ratio >= 0.55) return "High";
+  if (ratio >= 0.3) return "Medium";
+  return "Low";
+}
+
+/** Mandatory red flags from available fields only — never invents facts. */
+export function collectRedFlags(item: PrivateMarketItem): string[] {
+  const flags: string[] = [];
+
+  if (item.kind === "ipo") {
+    if (
+      item.gmpPct != null &&
+      item.gmpPct < 0 &&
+      item.subscriptionTimes != null &&
+      item.subscriptionTimes < 1
+    ) {
+      flags.push("Negative GMP and undersubscribed");
+    }
+    if (item.pe != null && item.pe > 80 && isSme(item.segment)) {
+      flags.push("Very rich P/E on SME board");
+    }
+    if (isOpenStatus(item.status) && item.gmp == null && item.gmpPct == null) {
+      flags.push("Open issue with no GMP reported");
+    }
+  }
+
+  if (item.kind === "unlisted") {
+    if (item.pat != null && item.pat < 0) {
+      flags.push("Loss-making (negative PAT)");
+    }
+    if (item.roe != null && item.roe < 0 && item.roce != null && item.roce < 0) {
+      flags.push("Negative ROE and ROCE");
+    }
+    if (item.pe != null && item.pe > 100) {
+      flags.push("Extreme P/E (>100)");
+    }
+  }
+
+  if (item.kind === "lvx") {
+    const stage = (item.stage || "").toLowerCase();
+    if (stage.includes("seed") || stage.includes("angel") || stage.includes("pre-seed")) {
+      if (item.roe == null && item.pat == null) {
+        flags.push("Early-stage deal with no published profitability metrics");
+      }
+    }
+  }
+
+  return flags;
+}
+
+function scoreIpoListingGain(item: PrivateMarketItem): number {
+  let score = 30;
+  if (item.gmpPct != null) {
+    if (item.gmpPct >= 40) score += 35;
+    else if (item.gmpPct >= 15) score += 22;
+    else if (item.gmpPct > 0) score += 10;
+    else if (item.gmpPct < 0) score -= 20;
+  } else if (item.gmp != null) {
+    if (item.gmp >= 50) score += 28;
+    else if (item.gmp > 0) score += 12;
+    else if (item.gmp < 0) score -= 16;
+  }
+  const sub = item.subscriptionTimes;
+  if (sub != null && sub > 0) {
+    if (sub >= 5) score += 25;
+    else if (sub >= 1.5) score += 14;
+    else if (sub >= 1) score += 6;
+    else score -= 15;
+  }
+  if (item.fireRating != null && item.fireRating >= 4) score += 8;
+  if (isSme(item.segment)) score -= 5;
+  return clamp(Math.round(score), 0, 100);
+}
+
+function scoreIpoLongTerm(item: PrivateMarketItem): number {
+  let score = 40;
+  if (item.pe != null && item.pe > 0) {
+    if (item.pe <= 25) score += 20;
+    else if (item.pe <= 50) score += 8;
+    else score -= 12;
+  }
+  if (isMainboard(item.segment)) score += 10;
+  if (isSme(item.segment)) score -= 8;
+  const size = resolvedIssueSizeCr(item);
+  if (size != null && size >= 1000) score += 8;
+  else if (size != null && size < 50) score -= 6;
+  if (item.fireRating != null) {
+    if (item.fireRating >= 4) score += 10;
+    else if (item.fireRating <= 1) score -= 8;
+  }
+  if (item.roe != null) {
+    if (item.roe >= 15) score += 12;
+    else if (item.roe < 0) score -= 10;
+  }
+  return clamp(Math.round(score), 0, 100);
 }
 
 function scoreIpo(item: PrivateMarketItem): StrengthScore {
@@ -87,20 +254,21 @@ function scoreIpo(item: PrivateMarketItem): StrengthScore {
     }
   }
 
-  if ((item.segment || "").toUpperCase().includes("SME")) {
+  if (isSme(item.segment)) {
     score -= 4;
     reasons.push("SME board (higher risk)");
-  } else if ((item.segment || "").toLowerCase().includes("main")) {
+  } else if (isMainboard(item.segment)) {
     score += 4;
     reasons.push("Mainboard");
   }
 
-  if (item.issueSizeCr != null && item.issueSizeCr >= 1000) {
+  const size = resolvedIssueSizeCr(item);
+  if (size != null && size >= 1000) {
     score += 4;
-    reasons.push(`Large issue ₹${item.issueSizeCr.toFixed(0)} Cr`);
+    reasons.push(`Large issue ₹${size.toFixed(0)} Cr`);
   }
 
-  if ((item.status || "").toLowerCase() === "open") {
+  if (isOpenStatus(item.status)) {
     score += 4;
     reasons.push("Issue open now");
   }
@@ -239,4 +407,106 @@ export function scorePrivateMarketItem(item: PrivateMarketItem): StrengthScore {
     default:
       return { score: 40, label: "Watch", reasons: ["Unknown kind"] };
   }
+}
+
+function riskFor(
+  item: PrivateMarketItem,
+  strength: StrengthScore,
+  redFlags: string[]
+): RiskLevel {
+  if (redFlags.length >= 2) return "Critical";
+  if (redFlags.length === 1) return "High";
+  if (item.kind === "lvx") return "High";
+  if (isSme(item.segment)) return strength.score >= 60 ? "Medium" : "High";
+  if (item.kind === "unlisted") return "Medium";
+  if (strength.score >= 70) return "Low";
+  if (strength.score >= 45) return "Medium";
+  return "High";
+}
+
+function horizonFor(item: PrivateMarketItem): string {
+  if (item.kind === "ipo") return "Listing / 6–18 months";
+  if (item.kind === "unlisted") return "Medium–long (illiquid)";
+  return "Long (private / lock-up)";
+}
+
+function capitalBlockingNote(item: PrivateMarketItem): string | undefined {
+  if (item.kind === "ipo") {
+    if (item.closeDate || item.listingDate) {
+      return [
+        "IPO application capital is blocked until allotment / refund",
+        item.closeDate ? `closes ${item.closeDate}` : null,
+        item.listingDate ? `lists ${item.listingDate}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    }
+    return "IPO application capital is blocked until allotment / refund";
+  }
+  if (item.kind === "unlisted") {
+    return "Unlisted shares are typically illiquid — exit timing uncertain";
+  }
+  if (item.kind === "lvx") {
+    return "Private deals often have lock-ups; check LVX deal terms";
+  }
+  return undefined;
+}
+
+function recommendationFor(
+  strength: StrengthScore,
+  redFlags: string[],
+  confidence: DataConfidence
+): Recommendation {
+  if (redFlags.length > 0) return "Avoid";
+  if (confidence === "Low") return "Insufficient data";
+  if (strength.label === "Strong") return "Consider";
+  if (strength.label === "Watch") return "Watch";
+  return "Avoid";
+}
+
+/** Apply red-flag override: cap score and force Weak when serious concerns exist. */
+function applyRedFlagOverride(
+  strength: StrengthScore,
+  redFlags: string[]
+): StrengthScore {
+  if (redFlags.length === 0) return strength;
+  const capped = clamp(Math.min(strength.score, 40), 0, 100);
+  const reasons = [
+    `Red flag: ${redFlags[0]}`,
+    ...strength.reasons.filter((r) => !r.startsWith("Red flag")),
+  ].slice(0, 4);
+  return { score: capped, label: "Weak", reasons };
+}
+
+/** Full analysis for API / UI — research only, no fabricated fields. */
+export function analyzePrivateMarketItem(
+  item: PrivateMarketItem
+): OpportunityAnalysis {
+  const redFlags = collectRedFlags(item);
+  let strength = scorePrivateMarketItem(item);
+  strength = applyRedFlagOverride(strength, redFlags);
+  const dataConfidence = dataConfidenceFor(item);
+  const listingGainScore =
+    item.kind === "ipo" ? scoreIpoListingGain(item) : undefined;
+  const longTermScore = item.kind === "ipo" ? scoreIpoLongTerm(item) : undefined;
+
+  return {
+    strength,
+    listingGainScore,
+    longTermScore,
+    riskLevel: riskFor(item, strength, redFlags),
+    dataConfidence,
+    recommendation: recommendationFor(strength, redFlags, dataConfidence),
+    redFlags,
+    investmentHorizon: horizonFor(item),
+    minInvestmentEstimate: estimateMinInvestment(item),
+    capitalBlockingNote: capitalBlockingNote(item),
+  };
+}
+
+export function toScoredPrivateMarketItem(
+  item: PrivateMarketItem
+): ScoredPrivateMarketItem {
+  const analysis = analyzePrivateMarketItem(item);
+  return { ...item, ...analysis };
 }

@@ -1,6 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { scorePrivateMarketItem } from "./scorecard";
+import {
+  analyzePrivateMarketItem,
+  collectRedFlags,
+  scorePrivateMarketItem,
+} from "./scorecard";
 import type { PrivateMarketItem } from "./types";
 
 const base: PrivateMarketItem = {
@@ -55,5 +59,62 @@ describe("scorePrivateMarketItem", () => {
     assert.ok(r.score >= 60);
     assert.ok(r.reasons.some((x) => /ROE/i.test(x)));
     assert.ok(!r.reasons.some((x) => /indicative/i.test(x)));
+  });
+});
+
+describe("analyzePrivateMarketItem", () => {
+  it("splits IPO listing vs long-term scores", () => {
+    const a = analyzePrivateMarketItem({
+      ...base,
+      gmp: 80,
+      gmpPct: 30,
+      subscriptionTimes: 4,
+      pe: 20,
+      segment: "Mainboard",
+      status: "Open",
+    });
+    assert.ok(a.listingGainScore != null);
+    assert.ok(a.longTermScore != null);
+    assert.ok(a.listingGainScore! >= 50);
+    assert.equal(a.redFlags.length, 0);
+    assert.ok(["Consider", "Watch"].includes(a.recommendation));
+  });
+
+  it("overrides score when red flags fire", () => {
+    const flags = collectRedFlags({
+      ...base,
+      gmp: -10,
+      gmpPct: -5,
+      subscriptionTimes: 0.4,
+    });
+    assert.ok(flags.length >= 1);
+
+    const a = analyzePrivateMarketItem({
+      ...base,
+      gmp: -10,
+      gmpPct: -5,
+      subscriptionTimes: 0.4,
+      pe: 30,
+      segment: "Mainboard",
+    });
+    assert.equal(a.strength.label, "Weak");
+    assert.ok(a.strength.score <= 40);
+    assert.equal(a.recommendation, "Avoid");
+    assert.ok(a.redFlags.length >= 1);
+  });
+
+  it("estimates min investment from lot × price when published", () => {
+    const a = analyzePrivateMarketItem({
+      ...base,
+      lotSize: 100,
+      priceHigh: 150,
+    });
+    assert.equal(a.minInvestmentEstimate, 15000);
+  });
+
+  it("marks low confidence when fields are sparse", () => {
+    const a = analyzePrivateMarketItem({ ...base });
+    assert.equal(a.dataConfidence, "Low");
+    assert.equal(a.recommendation, "Insufficient data");
   });
 });

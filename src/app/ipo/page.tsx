@@ -7,17 +7,27 @@ import {
   Loader2,
   RefreshCw,
   Search,
+  ShieldAlert,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { zerodhaFetch } from "@/lib/zerodha/client-fetch";
 import { cn, formatDateTimeCompactIST } from "@/lib/utils";
 import type {
   PrivateMarketKind,
+  RiskLevel,
   ScoredPrivateMarketItem,
   StrengthLabel,
 } from "@/lib/private-markets/types";
 
 type FilterKey = "all" | PrivateMarketKind;
+type SortKey =
+  | "score"
+  | "name"
+  | "gmp"
+  | "subscription"
+  | "risk"
+  | "minInvestment"
+  | "closeDate";
 
 const FILTERS: { key: FilterKey; label: string }[] = [
   { key: "all", label: "All" },
@@ -26,15 +36,63 @@ const FILTERS: { key: FilterKey; label: string }[] = [
   { key: "lvx", label: "LVX" },
 ];
 
+const STRENGTH_OPTS: { key: "" | StrengthLabel; label: string }[] = [
+  { key: "", label: "Any score" },
+  { key: "Strong", label: "Strong" },
+  { key: "Watch", label: "Watch" },
+  { key: "Weak", label: "Weak" },
+];
+
+const RISK_OPTS: { key: "" | RiskLevel; label: string }[] = [
+  { key: "", label: "Any risk" },
+  { key: "Low", label: "Low" },
+  { key: "Medium", label: "Medium" },
+  { key: "High", label: "High" },
+  { key: "Critical", label: "Critical" },
+];
+
+const SEGMENT_OPTS = [
+  { key: "", label: "Any board" },
+  { key: "main", label: "Mainboard" },
+  { key: "sme", label: "SME" },
+];
+
+const STATUS_OPTS = [
+  { key: "", label: "Any status" },
+  { key: "open", label: "Open" },
+  { key: "upcoming", label: "Upcoming" },
+  { key: "closed", label: "Closed" },
+];
+
+const SORT_OPTS: { key: SortKey; label: string }[] = [
+  { key: "score", label: "Score" },
+  { key: "gmp", label: "GMP" },
+  { key: "subscription", label: "Subscription" },
+  { key: "risk", label: "Risk" },
+  { key: "minInvestment", label: "Min ticket" },
+  { key: "closeDate", label: "Close date" },
+  { key: "name", label: "Name" },
+];
+
 function strengthClass(label: StrengthLabel): string {
-  if (label === "Strong") return "bg-emerald-50 text-emerald-800 border border-emerald-200";
-  if (label === "Watch") return "bg-amber-50 text-amber-900 border border-amber-200";
+  if (label === "Strong")
+    return "bg-emerald-50 text-emerald-800 border border-emerald-200";
+  if (label === "Watch")
+    return "bg-amber-50 text-amber-900 border border-amber-200";
   return "bg-rose-50 text-rose-800 border border-rose-200";
+}
+
+function riskClass(risk: RiskLevel): string {
+  if (risk === "Low") return "text-emerald-700";
+  if (risk === "Medium") return "text-amber-700";
+  if (risk === "High") return "text-orange-700";
+  return "text-rose-700 font-semibold";
 }
 
 function kindClass(kind: string): string {
   if (kind === "ipo") return "bg-sky-50 text-sky-800 border border-sky-200";
-  if (kind === "unlisted") return "bg-violet-50 text-violet-800 border border-violet-200";
+  if (kind === "unlisted")
+    return "bg-violet-50 text-violet-800 border border-violet-200";
   return "bg-fuchsia-50 text-fuchsia-800 border border-fuchsia-200";
 }
 
@@ -49,10 +107,25 @@ function fmtGmp(row: ScoredPrivateMarketItem): string {
   return `₹${row.gmp}${pct}`;
 }
 
+function fmtMoney(n?: number): string {
+  if (n == null || !Number.isFinite(n)) return "—";
+  if (n >= 100000) return `₹${(n / 100000).toFixed(1)}L`;
+  return `₹${n.toLocaleString("en-IN")}`;
+}
+
+const selectClass =
+  "rounded-lg border border-border bg-bg-secondary px-2.5 py-2 text-sm text-text-primary outline-none focus:border-accent";
+
 export default function IpoPage() {
   const { user } = useAuth();
   const [filter, setFilter] = useState<FilterKey>("all");
   const [q, setQ] = useState("");
+  const [strength, setStrength] = useState<"" | StrengthLabel>("");
+  const [risk, setRisk] = useState<"" | RiskLevel>("");
+  const [segment, setSegment] = useState("");
+  const [status, setStatus] = useState("");
+  const [sort, setSort] = useState<SortKey>("score");
+  const [redFlagsOnly, setRedFlagsOnly] = useState(false);
   const [items, setItems] = useState<ScoredPrivateMarketItem[]>([]);
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
   const [sources, setSources] = useState<string[]>([]);
@@ -68,6 +141,12 @@ export default function IpoPage() {
       const params = new URLSearchParams();
       if (filter !== "all") params.set("kind", filter);
       if (q.trim()) params.set("q", q.trim());
+      if (strength) params.set("strength", strength);
+      if (risk) params.set("risk", risk);
+      if (segment) params.set("segment", segment);
+      if (status) params.set("status", status);
+      if (sort) params.set("sort", sort);
+      if (redFlagsOnly) params.set("redFlags", "1");
       const res = await zerodhaFetch(user, `/api/ipo?${params.toString()}`);
       const data = await res.json();
       if (!res.ok) {
@@ -85,7 +164,7 @@ export default function IpoPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [user, filter, q]);
+  }, [user, filter, q, strength, risk, segment, status, sort, redFlagsOnly]);
 
   useEffect(() => {
     setLoading(true);
@@ -102,13 +181,15 @@ export default function IpoPage() {
               IPO &amp; Private Markets
             </h1>
           </div>
-          <p className="mt-1 max-w-xl text-sm text-text-secondary">
-            Research only — GMP, demand, and fundamentals. Not investment advice.
+          <p className="mt-1 max-w-2xl text-sm text-text-secondary">
+            Research-only opportunity analysis. Missing fields show as unavailable
+            — nothing is invented. No apply or trade from this page.
           </p>
           <p className="mt-1 text-xs text-text-tertiary">
-            {fetchedAt ? `Updated ${formatDateTimeCompactIST(fetchedAt)} IST` : ""}
+            {fetchedAt
+              ? `Updated ${formatDateTimeCompactIST(fetchedAt)} IST`
+              : ""}
             {sources.length ? ` · ${sources.join(", ")}` : ""}
-            {errors[0] ? ` · ${errors[0]}` : ""}
           </p>
         </div>
         <button
@@ -134,32 +215,128 @@ export default function IpoPage() {
         </button>
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="flex w-full gap-1 overflow-x-auto rounded-xl border border-border bg-bg-secondary p-1 sm:w-fit">
-          {FILTERS.map((f) => (
-            <button
-              key={f.key}
-              type="button"
-              onClick={() => setFilter(f.key)}
-              className={cn(
-                "rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors",
-                filter === f.key
-                  ? "bg-accent text-white shadow-sm"
-                  : "text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-              )}
-            >
-              {f.label}
-            </button>
-          ))}
+      <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+        <p className="font-medium">Explicit approval required for any real action</p>
+        <p className="mt-0.5 text-amber-900/90">
+          This tab never submits IPO applications or executes investments. GMP is
+          unofficial grey-market data — use source links and timestamps before
+          deciding.
+        </p>
+      </div>
+
+      {errors.length > 0 && (
+        <div className="rounded-xl border border-border bg-bg-secondary px-4 py-3 text-sm text-text-secondary">
+          <p className="font-medium text-text-primary">Partial data</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {errors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
         </div>
-        <div className="relative flex-1 sm:max-w-xs">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-tertiary" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search…"
-            className="w-full rounded-lg border border-border bg-bg-secondary py-2 pl-10 pr-3 text-sm text-text-primary placeholder-text-tertiary outline-none focus:border-accent"
-          />
+      )}
+
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="flex w-full gap-1 overflow-x-auto rounded-xl border border-border bg-bg-secondary p-1 sm:w-fit">
+            {FILTERS.map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => setFilter(f.key)}
+                className={cn(
+                  "rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors",
+                  filter === f.key
+                    ? "bg-accent text-white shadow-sm"
+                    : "text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+                )}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <div className="relative flex-1 sm:max-w-xs">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-tertiary" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search…"
+              className="w-full rounded-lg border border-border bg-bg-secondary py-2 pl-10 pr-3 text-sm text-text-primary placeholder-text-tertiary outline-none focus:border-accent"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            className={selectClass}
+            value={strength}
+            onChange={(e) =>
+              setStrength(e.target.value as "" | StrengthLabel)
+            }
+            aria-label="Filter by strength"
+          >
+            {STRENGTH_OPTS.map((o) => (
+              <option key={o.key || "any-s"} value={o.key}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <select
+            className={selectClass}
+            value={risk}
+            onChange={(e) => setRisk(e.target.value as "" | RiskLevel)}
+            aria-label="Filter by risk"
+          >
+            {RISK_OPTS.map((o) => (
+              <option key={o.key || "any-r"} value={o.key}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <select
+            className={selectClass}
+            value={segment}
+            onChange={(e) => setSegment(e.target.value)}
+            aria-label="Filter by segment"
+          >
+            {SEGMENT_OPTS.map((o) => (
+              <option key={o.key || "any-seg"} value={o.key}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <select
+            className={selectClass}
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            aria-label="Filter by status"
+          >
+            {STATUS_OPTS.map((o) => (
+              <option key={o.key || "any-st"} value={o.key}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <select
+            className={selectClass}
+            value={sort}
+            onChange={(e) => setSort(e.target.value as SortKey)}
+            aria-label="Sort by"
+          >
+            {SORT_OPTS.map((o) => (
+              <option key={o.key} value={o.key}>
+                Sort: {o.label}
+              </option>
+            ))}
+          </select>
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-bg-secondary px-3 py-2 text-sm text-text-secondary">
+            <input
+              type="checkbox"
+              checked={redFlagsOnly}
+              onChange={(e) => setRedFlagsOnly(e.target.checked)}
+              className="accent-accent"
+            />
+            Red flags only
+          </label>
         </div>
       </div>
 
@@ -184,11 +361,10 @@ export default function IpoPage() {
         </div>
       ) : items.length === 0 ? (
         <div className="rounded-xl border border-border bg-bg-secondary p-10 text-center text-sm text-text-secondary">
-          No rows yet. Click Refresh to load data.
+          No rows match these filters. Try clearing filters or click Refresh.
         </div>
       ) : (
         <>
-          {/* Mobile: simple cards */}
           <div className="space-y-3 md:hidden">
             {items.map((row) => (
               <article
@@ -217,6 +393,14 @@ export default function IpoPage() {
                       >
                         {row.strength.label} {row.strength.score}
                       </span>
+                      <span
+                        className={cn(
+                          "rounded-md px-2 py-0.5 text-[11px]",
+                          riskClass(row.riskLevel)
+                        )}
+                      >
+                        {row.riskLevel} risk
+                      </span>
                     </div>
                   </div>
                   <a
@@ -229,6 +413,14 @@ export default function IpoPage() {
                     <ExternalLink className="h-4 w-4" />
                   </a>
                 </div>
+
+                {row.redFlags.length > 0 && (
+                  <div className="mt-3 flex gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                    <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>{row.redFlags.join(" · ")}</span>
+                  </div>
+                )}
+
                 <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
                   <div>
                     <p className="text-xs text-text-tertiary">Price</p>
@@ -238,48 +430,70 @@ export default function IpoPage() {
                   </div>
                   <div>
                     <p className="text-xs text-text-tertiary">GMP</p>
-                    <p className="font-medium text-text-primary">{fmtGmp(row)}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-text-tertiary">Sub · P/E · ROE</p>
                     <p className="font-medium text-text-primary">
-                      {row.subscriptionTimes != null
-                        ? `${fmtNum(row.subscriptionTimes)}x`
-                        : "—"}
-                      {" · "}
-                      {fmtNum(row.pe)}
-                      {" · "}
-                      {row.roe != null ? `${fmtNum(row.roe)}%` : "—"}
+                      {fmtGmp(row)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs text-text-tertiary">Window</p>
+                    <p className="text-xs text-text-tertiary">
+                      Rec · Confidence
+                    </p>
                     <p className="font-medium text-text-primary">
-                      {[row.openDate, row.closeDate].filter(Boolean).join(" → ") ||
-                        "—"}
+                      {row.recommendation} · {row.dataConfidence}
                     </p>
                   </div>
+                  <div>
+                    <p className="text-xs text-text-tertiary">Min · Horizon</p>
+                    <p className="font-medium text-text-primary">
+                      {fmtMoney(row.minInvestmentEstimate)} ·{" "}
+                      {row.investmentHorizon}
+                    </p>
+                  </div>
+                  {row.kind === "ipo" && (
+                    <>
+                      <div>
+                        <p className="text-xs text-text-tertiary">Listing score</p>
+                        <p className="font-medium text-text-primary">
+                          {fmtNum(row.listingGainScore, 0)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-text-tertiary">
+                          Long-term score
+                        </p>
+                        <p className="font-medium text-text-primary">
+                          {fmtNum(row.longTermScore, 0)}
+                        </p>
+                      </div>
+                    </>
+                  )}
                 </div>
                 <p className="mt-3 text-sm leading-relaxed text-text-secondary">
                   {row.strength.reasons.join(" · ")}
+                </p>
+                <p className="mt-1 text-[11px] text-text-tertiary">
+                  {row.sourceName}
+                  {row.fetchedAt
+                    ? ` · ${formatDateTimeCompactIST(row.fetchedAt)} IST`
+                    : ""}
                 </p>
               </article>
             ))}
           </div>
 
-          {/* Desktop: lean table */}
           <div className="hidden overflow-hidden rounded-xl border border-border bg-bg-secondary md:block">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-border bg-bg-tertiary/60 text-xs font-medium uppercase tracking-wide text-text-tertiary">
                 <tr>
                   <th className="px-4 py-3">Company</th>
                   <th className="px-3 py-3">Score</th>
-                  <th className="px-3 py-3">Price</th>
+                  <th className="px-3 py-3">List / LT</th>
+                  <th className="px-3 py-3">Risk</th>
+                  <th className="px-3 py-3">Rec</th>
                   <th className="px-3 py-3">GMP</th>
                   <th className="px-3 py-3">Sub</th>
-                  <th className="px-3 py-3">P/E</th>
-                  <th className="px-3 py-3">ROE</th>
-                  <th className="px-4 py-3">Why it scored</th>
+                  <th className="px-3 py-3">Min</th>
+                  <th className="px-4 py-3">Why</th>
                 </tr>
               </thead>
               <tbody>
@@ -289,32 +503,36 @@ export default function IpoPage() {
                     className="border-b border-border last:border-0 hover:bg-bg-hover/50"
                   >
                     <td className="px-4 py-3 align-top">
-                      <div className="flex items-start gap-2">
-                        <div className="min-w-0">
-                          <a
-                            href={row.sourceUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="font-semibold text-text-primary hover:text-accent"
-                          >
-                            {row.name}
-                          </a>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={cn(
-                                "rounded px-1.5 py-0.5 text-[10px] font-medium uppercase",
-                                kindClass(row.kind)
-                              )}
-                            >
-                              {row.kind}
-                            </span>
-                            {(row.segment || row.status) && (
-                              <span className="text-xs text-text-tertiary">
-                                {[row.segment, row.status].filter(Boolean).join(" · ")}
-                              </span>
+                      <div className="min-w-0">
+                        <a
+                          href={row.sourceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-semibold text-text-primary hover:text-accent"
+                        >
+                          {row.name}
+                        </a>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={cn(
+                              "rounded px-1.5 py-0.5 text-[10px] font-medium uppercase",
+                              kindClass(row.kind)
                             )}
-                          </div>
+                          >
+                            {row.kind}
+                          </span>
+                          <span className="text-xs text-text-tertiary">
+                            {[row.segment, row.status, row.dataConfidence]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
                         </div>
+                        {row.redFlags.length > 0 && (
+                          <p className="mt-1 flex items-start gap-1 text-xs text-rose-700">
+                            <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0" />
+                            {row.redFlags[0]}
+                          </p>
+                        )}
                       </div>
                     </td>
                     <td className="px-3 py-3 align-top">
@@ -327,8 +545,21 @@ export default function IpoPage() {
                         {row.strength.label} {row.strength.score}
                       </span>
                     </td>
-                    <td className="px-3 py-3 align-top font-medium text-text-primary">
-                      {row.priceText || "—"}
+                    <td className="px-3 py-3 align-top text-text-primary">
+                      {row.kind === "ipo"
+                        ? `${fmtNum(row.listingGainScore, 0)} / ${fmtNum(row.longTermScore, 0)}`
+                        : "—"}
+                    </td>
+                    <td
+                      className={cn(
+                        "px-3 py-3 align-top text-xs",
+                        riskClass(row.riskLevel)
+                      )}
+                    >
+                      {row.riskLevel}
+                    </td>
+                    <td className="px-3 py-3 align-top text-xs text-text-secondary">
+                      {row.recommendation}
                     </td>
                     <td className="px-3 py-3 align-top font-medium text-text-primary">
                       {fmtGmp(row)}
@@ -339,19 +570,30 @@ export default function IpoPage() {
                         : "—"}
                     </td>
                     <td className="px-3 py-3 align-top text-text-primary">
-                      {fmtNum(row.pe)}
+                      {fmtMoney(row.minInvestmentEstimate)}
                     </td>
-                    <td className="px-3 py-3 align-top text-text-primary">
-                      {row.roe != null ? `${fmtNum(row.roe)}%` : "—"}
-                    </td>
-                    <td className="max-w-xs px-4 py-3 align-top text-text-secondary leading-relaxed">
-                      {row.strength.reasons.slice(0, 3).join(" · ")}
+                    <td className="max-w-xs px-4 py-3 align-top leading-relaxed text-text-secondary">
+                      <p>{row.strength.reasons.slice(0, 3).join(" · ")}</p>
+                      <p className="mt-1 text-[11px] text-text-tertiary">
+                        {row.sourceName}
+                        {row.fetchedAt
+                          ? ` · ${formatDateTimeCompactIST(row.fetchedAt)}`
+                          : ""}
+                        {row.capitalBlockingNote
+                          ? ` · ${row.capitalBlockingNote}`
+                          : ""}
+                      </p>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          <p className="text-xs text-text-tertiary">
+            GMP is unofficial and may lag. Categories like bonds, REITs, InvITs,
+            rights and buybacks are planned — not live until licensed data sources
+            are wired.
+          </p>
         </>
       )}
     </div>

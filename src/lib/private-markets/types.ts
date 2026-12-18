@@ -1,8 +1,32 @@
 /** Research-only private-market / IPO opportunity (no apply/invest). */
 
+/** Live kinds with fetchers / sync today. */
 export type PrivateMarketKind = "ipo" | "unlisted" | "lvx";
 
+/**
+ * Planned categories (Phase 2+). Not stored until a fetcher exists —
+ * listed here so UI/docs stay aligned with the product roadmap.
+ */
+export type PlannedInvestmentCategory =
+  | PrivateMarketKind
+  | "sme_ipo"
+  | "pre_ipo"
+  | "corporate_bond"
+  | "govt_bond"
+  | "ncd"
+  | "reit"
+  | "invit"
+  | "rights"
+  | "buyback";
+
 export type StrengthLabel = "Strong" | "Watch" | "Weak";
+export type RiskLevel = "Low" | "Medium" | "High" | "Critical";
+export type DataConfidence = "High" | "Medium" | "Low";
+export type Recommendation =
+  | "Consider"
+  | "Watch"
+  | "Avoid"
+  | "Insufficient data";
 
 export interface PrivateMarketItem {
   id: string;
@@ -59,9 +83,27 @@ export interface StrengthScore {
   reasons: string[];
 }
 
-export interface ScoredPrivateMarketItem extends PrivateMarketItem {
+/** Full research analysis computed on read — never invents missing inputs. */
+export interface OpportunityAnalysis {
   strength: StrengthScore;
+  /** IPO: short-term listing / GMP-demand oriented score 0–100 */
+  listingGainScore?: number;
+  /** IPO: fundamentals / quality oriented score 0–100 */
+  longTermScore?: number;
+  riskLevel: RiskLevel;
+  dataConfidence: DataConfidence;
+  recommendation: Recommendation;
+  /** Serious concerns; when present may override label/score */
+  redFlags: string[];
+  investmentHorizon: string;
+  /** Estimated min ticket when lot × price (or published) is known */
+  minInvestmentEstimate?: number;
+  capitalBlockingNote?: string;
 }
+
+export interface ScoredPrivateMarketItem
+  extends PrivateMarketItem,
+    OpportunityAnalysis {}
 
 export interface PrivateMarketsSnapshot {
   fetchedAt: string;

@@ -6,11 +6,26 @@ import {
 } from "@/lib/firebase-admin";
 import { loadPrivateMarketsSnapshot } from "@/lib/private-markets/store";
 import { refreshPublicPrivateMarkets } from "@/lib/private-markets/refresh";
-import { scorePrivateMarketItem } from "@/lib/private-markets/scorecard";
-import type { PrivateMarketKind } from "@/lib/private-markets/types";
+import { toScoredPrivateMarketItem } from "@/lib/private-markets/scorecard";
+import type {
+  DataConfidence,
+  PrivateMarketKind,
+  Recommendation,
+  RiskLevel,
+  StrengthLabel,
+} from "@/lib/private-markets/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+type SortKey =
+  | "score"
+  | "name"
+  | "gmp"
+  | "subscription"
+  | "risk"
+  | "minInvestment"
+  | "closeDate";
 
 async function requireUid(request: NextRequest): Promise<string | null> {
   const authHeader = request.headers.get("authorization") || "";
@@ -26,7 +41,14 @@ async function requireUid(request: NextRequest): Promise<string | null> {
   }
 }
 
-/** Scored IPO / unlisted / LVX / news research rows from daily cache. */
+const RISK_ORDER: Record<RiskLevel, number> = {
+  Low: 0,
+  Medium: 1,
+  High: 2,
+  Critical: 3,
+};
+
+/** Scored IPO / unlisted / LVX research rows from daily cache. */
 export async function GET(request: NextRequest) {
   if (!isFirebaseAdminConfigured()) {
     return NextResponse.json(
@@ -55,18 +77,29 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const kind = request.nextUrl.searchParams.get("kind") as
-    | PrivateMarketKind
-    | "all"
-    | null;
-  const q = (request.nextUrl.searchParams.get("q") || "").trim().toLowerCase();
+  const sp = request.nextUrl.searchParams;
+  const kind = sp.get("kind") as PrivateMarketKind | "all" | null;
+  const q = (sp.get("q") || "").trim().toLowerCase();
+  const strength = sp.get("strength") as StrengthLabel | null;
+  const segment = (sp.get("segment") || "").trim().toLowerCase();
+  const status = (sp.get("status") || "").trim().toLowerCase();
+  const risk = sp.get("risk") as RiskLevel | null;
+  const recommendation = sp.get("recommendation") as Recommendation | null;
+  const confidence = sp.get("confidence") as DataConfidence | null;
+  const minScoreRaw = sp.get("minScore");
+  const minScore =
+    minScoreRaw != null && minScoreRaw !== ""
+      ? Number(minScoreRaw)
+      : undefined;
+  const sort = (sp.get("sort") as SortKey) || "score";
+  const redFlagsOnly = sp.get("redFlags") === "1";
 
   let items = snap.items
-    .filter((item) => item.kind === "ipo" || item.kind === "unlisted" || item.kind === "lvx")
-    .map((item) => ({
-      ...item,
-      strength: scorePrivateMarketItem(item),
-    }));
+    .filter(
+      (item) =>
+        item.kind === "ipo" || item.kind === "unlisted" || item.kind === "lvx"
+    )
+    .map(toScoredPrivateMarketItem);
 
   if (kind && kind !== "all") {
     items = items.filter((i) => i.kind === kind);
@@ -79,14 +112,62 @@ export async function GET(request: NextRequest) {
         (i.sector || "").toLowerCase().includes(q)
     );
   }
+  if (strength) {
+    items = items.filter((i) => i.strength.label === strength);
+  }
+  if (segment) {
+    items = items.filter((i) =>
+      (i.segment || "").toLowerCase().includes(segment)
+    );
+  }
+  if (status) {
+    items = items.filter((i) => (i.status || "").toLowerCase() === status);
+  }
+  if (risk) {
+    items = items.filter((i) => i.riskLevel === risk);
+  }
+  if (recommendation) {
+    items = items.filter((i) => i.recommendation === recommendation);
+  }
+  if (confidence) {
+    items = items.filter((i) => i.dataConfidence === confidence);
+  }
+  if (minScore != null && Number.isFinite(minScore)) {
+    items = items.filter((i) => i.strength.score >= minScore);
+  }
+  if (redFlagsOnly) {
+    items = items.filter((i) => i.redFlags.length > 0);
+  }
 
-  items.sort((a, b) => b.strength.score - a.strength.score);
+  items.sort((a, b) => {
+    switch (sort) {
+      case "name":
+        return a.name.localeCompare(b.name);
+      case "gmp":
+        return (b.gmpPct ?? b.gmp ?? -9999) - (a.gmpPct ?? a.gmp ?? -9999);
+      case "subscription":
+        return (b.subscriptionTimes ?? -1) - (a.subscriptionTimes ?? -1);
+      case "risk":
+        return RISK_ORDER[b.riskLevel] - RISK_ORDER[a.riskLevel];
+      case "minInvestment":
+        return (
+          (a.minInvestmentEstimate ?? Number.POSITIVE_INFINITY) -
+          (b.minInvestmentEstimate ?? Number.POSITIVE_INFINITY)
+        );
+      case "closeDate":
+        return (a.closeDate || "9999").localeCompare(b.closeDate || "9999");
+      case "score":
+      default:
+        return b.strength.score - a.strength.score;
+    }
+  });
 
   return NextResponse.json({
     fetchedAt: snap.fetchedAt,
     sources: snap.sources,
     errors: snap.errors || [],
     count: items.length,
+    researchOnly: true,
     items,
   });
 }
