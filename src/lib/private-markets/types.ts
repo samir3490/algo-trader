@@ -60,6 +60,10 @@ export interface PrivateMarketItem {
   pat?: number;
   /** YoY revenue growth % if known */
   revenueGrowthPct?: number;
+  /** Operating / EBITDA margin % if published */
+  operatingMarginPct?: number;
+  /** Company OPM minus peer-average OPM (pp), when peer table exists */
+  peerMarginGapPp?: number;
   /** Tracker “fire” / qualitative rating 1–5 */
   fireRating?: number;
   /** Bond / NCD */

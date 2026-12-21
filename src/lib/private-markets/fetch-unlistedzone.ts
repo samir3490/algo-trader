@@ -1,4 +1,16 @@
 import type { PrivateMarketItem } from "@/lib/private-markets/types";
+import {
+  parseOperatingMarginPct,
+  parsePeerMarginGapPp,
+  parseRevenueGrowthPct,
+} from "@/lib/private-markets/parse-financials";
+
+/** Prefer these when present on the list (governance / quality checks). */
+const PRIORITY_SHARE_PATHS = [
+  "/shares/polymatech-unlisted-shares",
+  "/shares/onix-renewable-unlisted-shares-buy-sell-online",
+  "/shares/mohan-meakin-limited-share-price-buy-sell-mohan-meakin-unlisted-shares",
+];
 
 function decodeHtml(s: string): string {
   return s
@@ -85,13 +97,22 @@ async function fetchShareDetail(
   const roce = metricNum(html, "ROCE");
   const pat = parsePatLatest(html);
   const book = metricNum(html, "Book value");
+  const revenueGrowthPct = parseRevenueGrowthPct(html);
+  const operatingMarginPct = parseOperatingMarginPct(html);
+  const peerMarginGapPp = parsePeerMarginGapPp(html);
 
   const id = `unlisted:uz:${path.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`;
-  const reasonsBits: string[] = [];
-  if (roe != null) reasonsBits.push(`ROE ${roe}%`);
-  if (pe != null) reasonsBits.push(`P/E ${pe}`);
-  if (pb != null) reasonsBits.push(`P/B ${pb}`);
-  if (pat != null) reasonsBits.push(`PAT ${pat}`);
+  const noteBits: string[] = [];
+  if (book != null) noteBits.push(`Book value ₹${book}`);
+  if (revenueGrowthPct != null) noteBits.push(`Rev YoY ${revenueGrowthPct}%`);
+  if (operatingMarginPct != null) noteBits.push(`OPM ${operatingMarginPct}%`);
+  if (peerMarginGapPp != null) {
+    noteBits.push(
+      peerMarginGapPp < 0
+        ? `OPM ${Math.abs(peerMarginGapPp)}pp below peers`
+        : `OPM ${peerMarginGapPp}pp above peers`
+    );
+  }
 
   return {
     id,
@@ -109,13 +130,16 @@ async function fetchShareDetail(
     ...(roe != null ? { roe } : {}),
     ...(roce != null ? { roce } : {}),
     ...(pat != null ? { pat } : {}),
-    ...(book != null ? { notes: `Book value ₹${book}` } : {}),
+    ...(revenueGrowthPct != null ? { revenueGrowthPct } : {}),
+    ...(operatingMarginPct != null ? { operatingMarginPct } : {}),
+    ...(peerMarginGapPp != null ? { peerMarginGapPp } : {}),
+    ...(noteBits.length ? { notes: noteBits.join(" · ") } : {}),
     sourceUrl: url,
     sourceName: "UnlistedZone",
     fetchedAt: now,
-    ...(reasonsBits.length
-      ? {}
-      : { notes: "Limited public fundamentals on source page" }),
+    ...(!noteBits.length && pe == null && roe == null
+      ? { notes: "Limited public fundamentals on source page" }
+      : {}),
   };
 }
 
@@ -138,7 +162,7 @@ export async function fetchUnlistedZoneItems(): Promise<PrivateMarketItem[]> {
     ...new Set(
       [...listHtml.matchAll(/href="(\/shares\/[^"#?]+)"/g)].map((m) => m[1])
     ),
-  ].slice(0, 40);
+  ];
 
   const homeRes = await fetch("https://unlistedzone.com/", {
     headers: {
@@ -156,6 +180,13 @@ export async function fetchUnlistedZoneItems(): Promise<PrivateMarketItem[]> {
       if (!hrefs.includes(m[1])) hrefs.unshift(m[1]);
     }
   }
+
+  for (const p of [...PRIORITY_SHARE_PATHS].reverse()) {
+    const idx = hrefs.indexOf(p);
+    if (idx >= 0) hrefs.splice(idx, 1);
+    hrefs.unshift(p);
+  }
+  hrefs.splice(40);
 
   const out: PrivateMarketItem[] = [];
   const concurrency = 4;

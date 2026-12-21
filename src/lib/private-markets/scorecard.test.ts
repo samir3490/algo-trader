@@ -134,4 +134,44 @@ describe("analyzePrivateMarketItem", () => {
     assert.equal(a.strength.label, "Weak");
     assert.ok(a.strength.score <= 40);
   });
+
+  it("flags Onix governance and forces Avoid", () => {
+    const a = analyzePrivateMarketItem({
+      ...base,
+      kind: "unlisted",
+      name: "Onix Renewable Limited",
+      priceHigh: 42,
+      roe: 16,
+      pe: 4,
+      pb: 0.65,
+      pat: 100,
+    });
+    assert.ok(a.redFlags.some((f) => /Onix/i.test(f) && /governance/i.test(f)));
+    assert.equal(a.recommendation, "Avoid");
+    assert.equal(a.strength.label, "Weak");
+    assert.ok(a.strength.score <= 40);
+  });
+
+  it("surfaces soft sales / low OPM / peer lag in Why and demotes Strong", () => {
+    // Approximate UnlistedZone Mohan Meakin snapshot
+    const a = analyzePrivateMarketItem({
+      ...base,
+      kind: "unlisted",
+      name: "Mohan Meakin Limited",
+      priceHigh: 2185,
+      roe: 25.07,
+      pe: 11.84,
+      pb: 2.97,
+      pat: 157,
+      revenueGrowthPct: 7,
+      operatingMarginPct: 8.17,
+      peerMarginGapPp: -6.5,
+    });
+    assert.ok(a.cautionNotes.some((n) => /revenue|OPM|peers/i.test(n)));
+    assert.ok(
+      a.strength.reasons.some((r) => /Caution|soft|Low OPM|peers/i.test(r))
+    );
+    assert.notEqual(a.strength.label, "Strong");
+    assert.ok(a.strength.score < 70);
+  });
 });

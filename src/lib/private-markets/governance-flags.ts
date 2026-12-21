@@ -17,6 +17,12 @@ export const GOVERNANCE_WATCHLIST: GovernanceWatchEntry[] = [
     detail:
       "Polymatech: reported corporate governance issues — treat as Avoid until independent clearance",
   },
+  {
+    match: /\bonix\b/i,
+    flag: "Corporate governance concerns",
+    detail:
+      "Onix: reported corporate governance issues — treat as Avoid until independent clearance",
+  },
 ];
 
 export function governanceFlagsForName(name: string): string[] {
@@ -43,10 +49,14 @@ export function textualNegativeFlags(item: {
   if (!blob) return [];
   const flags: string[] = [];
   const checks: [RegExp, string][] = [
-    [/governance|sebi.?order|show.?cause|vanishing|fraud|forensic/i, "Governance / regulatory keyword in source notes"],
+    [
+      /governance|sebi.?order|show.?cause|vanishing|fraud|forensic/i,
+      "Governance / regulatory keyword in source notes",
+    ],
     [/promoter.?pledge|high.?pledge/i, "Promoter pledge risk mentioned"],
     [/default|npa|insolvency|ibc/i, "Default / insolvency keyword in source notes"],
     [/litigation|court.?case|criminal/i, "Litigation keyword in source notes"],
+    [/flat.?sales|stagnant.?revenue|low.?margin/i, "Weak sales/margin keyword in source notes"],
   ];
   for (const [re, msg] of checks) {
     if (re.test(blob)) flags.push(msg);

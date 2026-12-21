@@ -72,7 +72,18 @@ function countKnownFields(item: PrivateMarketItem): { known: number; relevant: n
       "openDate",
       "closeDate",
     ],
-    unlisted: ["pe", "pb", "roe", "roce", "pat", "priceHigh", "priceLow", "priceText"],
+    unlisted: [
+      "pe",
+      "pb",
+      "roe",
+      "roce",
+      "pat",
+      "priceHigh",
+      "priceLow",
+      "priceText",
+      "revenueGrowthPct",
+      "operatingMarginPct",
+    ],
     lvx: ["stage", "sector", "roe", "minInvestment", "notes", "priceText"],
     corporate_bond: ["creditRating", "yieldPct", "couponPct", "faceValue", "priceText"],
     govt_bond: ["yieldPct", "couponPct", "faceValue", "priceText"],
@@ -139,6 +150,17 @@ export function collectRedFlags(item: PrivateMarketItem): string[] {
     if (item.pe != null && item.pe > 100) {
       flags.push("Extreme P/E (>100)");
     }
+    // Severe quality hits: shrinking sales + thin margins together
+    if (
+      item.revenueGrowthPct != null &&
+      item.revenueGrowthPct < 0 &&
+      item.operatingMarginPct != null &&
+      item.operatingMarginPct < 5
+    ) {
+      flags.push(
+        `Shrinking sales (${item.revenueGrowthPct}%) with very low OPM (${item.operatingMarginPct}%)`
+      );
+    }
   }
 
   if (item.kind === "lvx") {
@@ -178,6 +200,23 @@ export function collectCautionNotes(item: PrivateMarketItem): string[] {
   }
   if (item.fireRating != null && item.fireRating <= 2) {
     notes.push(`Low tracker rating ${item.fireRating}/5`);
+  }
+  if (item.kind === "unlisted" || item.kind === "ipo" || item.kind === "lvx") {
+    if (item.revenueGrowthPct != null && item.revenueGrowthPct < 8) {
+      notes.push(
+        item.revenueGrowthPct <= 0
+          ? `Flat/declining revenue (${item.revenueGrowthPct}% YoY)`
+          : `Soft revenue growth (${item.revenueGrowthPct}% YoY)`
+      );
+    }
+    if (item.operatingMarginPct != null && item.operatingMarginPct < 10) {
+      notes.push(`Low operating margin (${item.operatingMarginPct}%)`);
+    }
+    if (item.peerMarginGapPp != null && item.peerMarginGapPp <= -5) {
+      notes.push(
+        `OPM lags listed peers by ${Math.abs(item.peerMarginGapPp)}pp`
+      );
+    }
   }
   return Array.from(new Set(notes));
 }
@@ -388,6 +427,40 @@ function scoreUnlisted(item: PrivateMarketItem): StrengthScore {
     }
   }
 
+  if (item.revenueGrowthPct != null) {
+    if (item.revenueGrowthPct >= 20) {
+      score += 8;
+      reasons.push(`Strong rev growth ${item.revenueGrowthPct}%`);
+    } else if (item.revenueGrowthPct >= 8) {
+      score += 3;
+      reasons.push(`Rev growth ${item.revenueGrowthPct}%`);
+    } else if (item.revenueGrowthPct > 0) {
+      score -= 8;
+      reasons.push(`Soft rev growth ${item.revenueGrowthPct}%`);
+    } else {
+      score -= 12;
+      reasons.push(`Flat/declining rev ${item.revenueGrowthPct}%`);
+    }
+  }
+
+  if (item.operatingMarginPct != null) {
+    if (item.operatingMarginPct >= 15) {
+      score += 8;
+      reasons.push(`Healthy OPM ${item.operatingMarginPct}%`);
+    } else if (item.operatingMarginPct >= 10) {
+      score += 2;
+      reasons.push(`OPM ${item.operatingMarginPct}%`);
+    } else {
+      score -= 10;
+      reasons.push(`Low OPM ${item.operatingMarginPct}%`);
+    }
+  }
+
+  if (item.peerMarginGapPp != null && item.peerMarginGapPp <= -5) {
+    score -= 12;
+    reasons.push(`OPM ${Math.abs(item.peerMarginGapPp)}pp below peers`);
+  }
+
   if (item.priceHigh || item.priceLow) {
     score += 3;
   }
@@ -397,7 +470,7 @@ function scoreUnlisted(item: PrivateMarketItem): StrengthScore {
   }
 
   score = clamp(Math.round(score), 0, 100);
-  return { score, label: labelFor(score), reasons: reasons.slice(0, 4) };
+  return { score, label: labelFor(score), reasons: reasons.slice(0, 5) };
 }
 
 function scoreLvx(item: PrivateMarketItem): StrengthScore {
