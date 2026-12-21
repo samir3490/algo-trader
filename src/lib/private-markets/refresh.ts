@@ -5,6 +5,7 @@ import {
   fetchInvestorGainIpoItems,
   normalizeCompanyKey,
 } from "@/lib/private-markets/fetch-investorgain";
+import { enrichItemsWithGovernanceSignals } from "@/lib/private-markets/fetch-governance-signals";
 import {
   loadPrivateMarketsSnapshot,
   savePrivateMarketsSnapshot,
@@ -75,8 +76,9 @@ function mergeIpoRows(
 }
 
 /**
- * Daily refresh: InvestorGain (GMP/P/E) + NSE subscription + UnlistedZone fundamentals.
- * Preserves LVX rows. No news feed.
+ * Daily refresh: InvestorGain (GMP/P/E) + NSE subscription + UnlistedZone
+ * fundamentals + SEBI RSS / adverse NSE announcement governance hits.
+ * Preserves LVX rows. No general news feed.
  */
 export async function refreshPublicPrivateMarkets(
   db: Firestore
@@ -117,7 +119,7 @@ export async function refreshPublicPrivateMarkets(
   if (lvxKeep.length) sources.push("LVX");
 
   const ipos = mergeIpoRows(ig, nse);
-  const fresh = [...ipos, ...unlisted];
+  let fresh = [...ipos, ...unlisted];
 
   if (fresh.length === 0 && existing?.items?.length) {
     const withoutNews = existing.items.filter((i) => (i as { kind: string }).kind !== "news");
@@ -129,6 +131,18 @@ export async function refreshPublicPrivateMarkets(
         "Refresh failed — kept previous snapshot",
       ],
     };
+  }
+
+  // Auto governance: SEBI enforcement RSS + adverse NSE filings → notes
+  try {
+    const gov = await enrichItemsWithGovernanceSignals(fresh);
+    fresh = gov.items;
+    sources.push(...gov.sources);
+    errors.push(...gov.errors);
+  } catch (e) {
+    errors.push(
+      `Governance signals: ${e instanceof Error ? e.message : "enrich failed"}`
+    );
   }
 
   const snapshot: PrivateMarketsSnapshot = {
