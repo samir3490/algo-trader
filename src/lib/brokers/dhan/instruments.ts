@@ -15,6 +15,7 @@ type InstrumentRow = {
 
 let cache: Map<string, InstrumentRow> | null = null;
 let cacheLoadedAt = 0;
+let inflight: Promise<Map<string, InstrumentRow>> | null = null;
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
 function cacheKey(symbol: string, exchangeSegment: string): string {
@@ -27,18 +28,7 @@ export function exchangeToDhanSegment(exchange?: string): string {
   return "NSE_EQ";
 }
 
-async function loadScripMaster(): Promise<Map<string, InstrumentRow>> {
-  const now = Date.now();
-  if (cache && now - cacheLoadedAt < CACHE_TTL_MS) return cache;
-
-  const res = await fetch(SCRIP_MASTER_URL, {
-    headers: { Accept: "text/csv" },
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    throw new Error(`Dhan scrip master HTTP ${res.status}`);
-  }
-  const text = await res.text();
+function parseScripMaster(text: string): Map<string, InstrumentRow> {
   const lines = text.split(/\r?\n/);
   if (lines.length < 2) throw new Error("Dhan scrip master empty");
 
@@ -92,10 +82,36 @@ async function loadScripMaster(): Promise<Map<string, InstrumentRow>> {
       });
     }
   }
-
-  cache = map;
-  cacheLoadedAt = now;
   return map;
+}
+
+async function loadScripMaster(): Promise<Map<string, InstrumentRow>> {
+  const now = Date.now();
+  if (cache && now - cacheLoadedAt < CACHE_TTL_MS) return cache;
+  // NSE scans resolve hundreds of symbols at once. Share one 29 MB download
+  // instead of letting every caller fetch and parse the master in parallel.
+  if (inflight) return inflight;
+
+  inflight = (async () => {
+    const res = await fetch(SCRIP_MASTER_URL, {
+      headers: { Accept: "text/csv" },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      throw new Error(`Dhan scrip master HTTP ${res.status}`);
+    }
+    const text = await res.text();
+    const map = parseScripMaster(text);
+    cache = map;
+    cacheLoadedAt = Date.now();
+    return map;
+  })();
+
+  try {
+    return await inflight;
+  } finally {
+    inflight = null;
+  }
 }
 
 export async function resolveDhanSecurityId(

@@ -492,20 +492,26 @@ export async function dhanGetQuotesForSymbols(
   const body: Record<string, number[]> = {};
   const idToKey = new Map<string, string>();
 
-  await Promise.all(
-    [...unique.values()].map(async ({ symbol, exchange }) => {
-      const resolved = await resolveDhanSecurityId(symbol, exchange);
-      if (!resolved) return;
-      const idNum = Number(resolved.securityId);
-      if (!Number.isFinite(idNum) || idNum <= 0) return;
-      const seg = resolved.exchangeSegment || exchangeToDhanSegment(exchange);
-      if (!body[seg]) body[seg] = [];
-      if (!body[seg].includes(idNum)) body[seg].push(idNum);
-      const symKey = symbolExchangeKey(symbol, exchange);
-      idToKey.set(`${seg}:${idNum}`, symKey);
-      idToKey.set(`${seg}:${String(idNum)}`, symKey);
-    })
-  );
+  // Resolve one symbol first so the scrip master is cached, then look up the rest.
+  const instrumentsToResolve = [...unique.values()];
+  if (instrumentsToResolve.length > 0) {
+    await resolveDhanSecurityId(
+      instrumentsToResolve[0].symbol,
+      instrumentsToResolve[0].exchange
+    );
+  }
+  for (const { symbol, exchange } of instrumentsToResolve) {
+    const resolved = await resolveDhanSecurityId(symbol, exchange);
+    if (!resolved) continue;
+    const idNum = Number(resolved.securityId);
+    if (!Number.isFinite(idNum) || idNum <= 0) continue;
+    const seg = resolved.exchangeSegment || exchangeToDhanSegment(exchange);
+    if (!body[seg]) body[seg] = [];
+    if (!body[seg].includes(idNum)) body[seg].push(idNum);
+    const symKey = symbolExchangeKey(symbol, exchange);
+    idToKey.set(`${seg}:${idNum}`, symKey);
+    idToKey.set(`${seg}:${String(idNum)}`, symKey);
+  }
 
   if (Object.keys(body).length === 0) return new Map();
 
