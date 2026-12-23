@@ -91,7 +91,7 @@ import {
   mergeBrokerDayBookWithHistory,
   normalizeBrokerOrderId,
 } from "@/lib/live-trading/merge-live-orders";
-import { attachFifoNetPnl } from "@/lib/portfolio/trade-period";
+import { attachLiveSellPnl } from "@/lib/portfolio/trade-period";
 import {
   enrichTradesWithStrategy,
   computeStrategyDetailBundles,
@@ -1018,7 +1018,7 @@ function LiveTradingContent() {
   );
 
   const liveRealizedPnl = useMemo(() => {
-    const withPnl = attachFifoNetPnl(livePaperTrades);
+    const withPnl = attachLiveSellPnl(livePaperTrades);
     return withPnl.reduce(
       (sum, t) =>
         t.side === "SELL" && typeof t.netPnl === "number" ? sum + t.netPnl : sum,

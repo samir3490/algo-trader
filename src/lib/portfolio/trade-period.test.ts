@@ -4,6 +4,7 @@ import type { PaperTrade } from "@/lib/firebase";
 import { resolveTradeCharges } from "@/lib/brokerage/trade-charges";
 import {
   attachFifoNetPnl,
+  attachLiveSellPnl,
   computeFifoRealizedPnlInRange,
   computeTradePeriodTotals,
   filterTradesByDateRange,
@@ -169,6 +170,40 @@ describe("attachFifoNetPnl", () => {
     const withPnl = attachFifoNetPnl(trades);
     assert.equal(withPnl[0].netPnl, undefined);
     assert.equal(withPnl[1].netPnl, 100);
+  });
+});
+
+describe("attachLiveSellPnl", () => {
+  it("uses the broker entry saved on the sell", () => {
+    const trades = [
+      trade({
+        id: "old",
+        symbol: "ADANIENT",
+        side: "BUY",
+        qty: 4,
+        price: 2540.85,
+        executedAt: "2026-12-10T10:00:00+05:30",
+      }),
+      trade({
+        id: "buy",
+        symbol: "ADANIENT",
+        side: "BUY",
+        qty: 4,
+        price: 2267.7,
+        executedAt: "2026-12-22T10:00:00+05:30",
+      }),
+      trade({
+        id: "sell",
+        symbol: "ADANIENT",
+        side: "SELL",
+        qty: 4,
+        price: 2281,
+        entryPrice: 2267.7,
+        executedAt: "2026-12-22T10:30:00+05:30",
+      }),
+    ];
+    const withPnl = attachLiveSellPnl(trades);
+    assert.equal(withPnl[2].netPnl, 53.2);
   });
 });
 

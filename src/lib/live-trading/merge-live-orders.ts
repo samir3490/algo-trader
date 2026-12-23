@@ -139,7 +139,7 @@ export function dedupeLiveOrders<T extends MergeableLiveOrder>(
     byId.set(orderId, prev ? preferOrder(prev, normalized) : normalized);
   }
 
-  const merged = [...byId.values()];
+  const merged = collapseRepeatedFills([...byId.values()]);
   for (const order of unidentified) {
     const identified = merged.find(
       (existing) =>
@@ -159,7 +159,33 @@ export function dedupeLiveOrders<T extends MergeableLiveOrder>(
     }
     merged.push(order);
   }
-  return merged;
+  return collapseRepeatedFills(merged);
+}
+
+/**
+ * One broker list can still hold the same fill twice when the saved copies
+ * were written with different ids. Same share, side, qty, price, and minute
+ * is that repeated fill, not a second order.
+ */
+function collapseRepeatedFills<T extends MergeableLiveOrder>(orders: T[]): T[] {
+  const kept: T[] = [];
+  for (const order of orders) {
+    const index = kept.findIndex((existing) => sameRepeatedFill(existing, order));
+    if (index < 0) {
+      kept.push(order);
+      continue;
+    }
+    kept[index] = preferOrder(kept[index], order);
+  }
+  return kept;
+}
+
+function sameRepeatedFill(a: MergeableLiveOrder, b: MergeableLiveOrder): boolean {
+  if (!sameUnidentifiedFill(a, b)) return false;
+  const aMs = parseDateTimeMs(a.time);
+  const bMs = parseDateTimeMs(b.time);
+  if (!(aMs > 0) || !(bMs > 0)) return false;
+  return Math.abs(aMs - bMs) <= 2 * 60 * 1000;
 }
 
 /**

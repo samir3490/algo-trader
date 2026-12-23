@@ -1,6 +1,6 @@
 import type { OrderRecord, PaperTrade } from "@/lib/firebase";
 import { getLiveOrders, getOrders } from "@/lib/firebase";
-import { attachFifoNetPnl } from "@/lib/portfolio/trade-period";
+import { attachLiveSellPnl } from "@/lib/portfolio/trade-period";
 import {
   inferLiveStrategyName,
   liveOrdersToPaperTrades,
@@ -344,7 +344,7 @@ export async function loadLiveFillsClient(
       brokerBookLoaded: dhanBookLoaded,
     }),
   ];
-  const trades = attachFifoNetPnl(liveOrdersToPaperTrades(merged));
+  const trades = attachLiveSellPnl(liveOrdersToPaperTrades(merged));
 
   return {
     trades,

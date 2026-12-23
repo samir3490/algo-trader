@@ -83,4 +83,28 @@ describe("mergeBrokerDayBookWithHistory", () => {
     ]);
     assert.equal(merged.length, 2);
   });
+
+  it("shows one buy when the same fill was saved twice with different ids", () => {
+    const merged = dedupeLiveOrders([
+      {
+        ...buy,
+        orderId: "kite-1",
+        time: "2026-12-22T11:00:04+05:30",
+        symbol: "NTPC",
+        qty: 31,
+        price: 317.25,
+      },
+      {
+        ...buy,
+        orderId: "saved-copy",
+        time: "2026-12-22T11:00:41+05:30",
+        symbol: "NTPC",
+        qty: 31,
+        price: 317.25,
+        fromHistory: true,
+      },
+    ]);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].orderId, "kite-1");
+  });
 });

@@ -24,7 +24,7 @@ import {
   tradeExecutedAtMs,
 } from "@/lib/paper-trades/normalize";
 import {
-  attachFifoNetPnl,
+  attachLiveSellPnl,
   computeTradePeriodTotals,
   filterTradesByDateRange,
   resolveTradeDateRange,
@@ -86,7 +86,7 @@ export default function LiveTradesPanel({
   const [tradesPage, setTradesPage] = useState(1);
   const [symbolQuery, setSymbolQuery] = useState("");
 
-  const enrichedTrades = useMemo(() => attachFifoNetPnl(trades), [trades]);
+  const enrichedTrades = useMemo(() => attachLiveSellPnl(trades), [trades]);
   const symbolQueryNorm = symbolQuery.trim().toUpperCase();
 
   const tradeDateRange = useMemo(
@@ -108,14 +108,27 @@ export default function LiveTradesPanel({
       );
     });
   }, [enrichedTrades, tradeDateRange, symbolQueryNorm]);
-  const periodTotals = useMemo(
-    () =>
-      // Pass the full list so buys before the window still form FIFO cost basis.
-      computeTradePeriodTotals(enrichedTrades, tradeDateRange, {
-        unmatchedFallback: true,
-      }),
-    [enrichedTrades, tradeDateRange]
-  );
+  const periodTotals = useMemo(() => {
+    // Pass the full list so buys before the window still form FIFO cost basis.
+    const totals = computeTradePeriodTotals(enrichedTrades, tradeDateRange, {
+      unmatchedFallback: true,
+    });
+    const sells = filterTradesByDateRange(enrichedTrades, tradeDateRange).filter(
+      (trade) => trade.side === "SELL" && typeof trade.netPnl === "number"
+    );
+    if (sells.length === 0) return totals;
+    const realizedPnl = sells.reduce((sum, trade) => sum + (trade.netPnl || 0), 0);
+    const wins = sells.filter((trade) => (trade.netPnl || 0) > 0).length;
+    const losses = sells.filter((trade) => (trade.netPnl || 0) < 0).length;
+    const closed = wins + losses;
+    return {
+      ...totals,
+      realizedPnl: Math.round(realizedPnl * 100) / 100,
+      wins,
+      losses,
+      winRate: closed > 0 ? Math.round((wins / closed) * 10000) / 100 : 0,
+    };
+  }, [enrichedTrades, tradeDateRange]);
   const periodLabel = tradePeriodLabel(tradePeriod, tradeDateRange);
 
   const strategyTradeCount = useMemo(
@@ -446,6 +459,9 @@ export default function LiveTradesPanel({
                         )}
                       >
                         Net {formatCurrency(t.netPnl)}
+                        {typeof t.entryPrice === "number" && t.entryPrice > 0
+                          ? ` · cost ${formatCurrency(t.entryPrice)}`
+                          : ""}
                       </span>
                     ) : (
                       <span className="text-text-tertiary">—</span>
@@ -667,6 +683,11 @@ export default function LiveTradesPanel({
                           </span>
                         ) : (
                           <span className="text-text-tertiary">—</span>
+                        )}
+                        {!isBuy && typeof t.entryPrice === "number" && t.entryPrice > 0 && (
+                          <span className="block text-[10px] font-normal text-text-tertiary">
+                            cost {formatCurrency(t.entryPrice)}
+                          </span>
                         )}
                       </td>
                     </tr>

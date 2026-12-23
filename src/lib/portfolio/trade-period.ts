@@ -287,6 +287,23 @@ export function buildFifoNetPnlByTradeId(
   return byId;
 }
 
+/**
+ * Live sells store the broker holding average as entryPrice.
+ * Use that cost when it is present, so a duplicated or older unmatched buy
+ * cannot rewrite a sell that the broker already priced.
+ */
+export function attachLiveSellPnl<T extends PaperTrade>(trades: T[]): T[] {
+  const fifo = attachFifoNetPnl(trades);
+  return fifo.map((trade) => {
+    if (trade.side !== "SELL") return trade;
+    const entry = Number(trade.entryPrice);
+    const price = Number(trade.price);
+    const qty = Math.floor(Number(trade.qty) || 0);
+    if (!(entry > 0) || !(price > 0) || !(qty > 0)) return trade;
+    return { ...trade, netPnl: round2((price - entry) * qty) };
+  });
+}
+
 /** Copy trades with netPnl filled from FIFO (keeps existing netPnl when FIFO has no match). */
 export function attachFifoNetPnl<T extends PaperTrade>(trades: T[]): T[] {
   const byId = buildFifoNetPnlByTradeId(trades);
