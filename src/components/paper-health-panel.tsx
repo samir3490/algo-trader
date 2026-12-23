@@ -298,7 +298,7 @@ export default function PaperHealthPanel({ className }: { className?: string }) 
           {health.strategyPnl.length > 0 && (
             <div>
               <p className="text-xs font-medium uppercase tracking-wider text-text-tertiary mb-2">
-                Paper P&amp;L by strategy (compare with backtest on Strategies page)
+                Paper P&amp;L by strategy
               </p>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
@@ -341,7 +341,7 @@ export default function PaperHealthPanel({ className }: { className?: string }) 
             <Link href="/strategies" className="text-accent hover:underline">
               Strategies
             </Link>
-            {" "}for scan details and backtest comparison
+            {" "}for scan details
           </p>
         </div>
       )}

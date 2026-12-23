@@ -6,16 +6,12 @@ import SortableTh from "@/components/ui/sortable-th";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   TrendingUp,
-  Plus,
   Play,
   Pause,
   Square,
-  X,
-  ChevronDown,
   Zap,
   Shield,
   Loader2,
-  BarChart3,
   ScrollText,
   CheckCircle2,
 } from "lucide-react";
@@ -39,7 +35,6 @@ import {
   type StrategyType,
   type Timeframe,
 } from "@/lib/strategies/definitions";
-import BacktestPanel from "@/components/backtest-panel";
 import AuditLogsPanel from "@/components/audit-logs-panel";
 import TradeAuditPanel from "@/components/trade-audit-panel";
 import LastScanPanel from "@/components/last-scan-panel";
@@ -390,14 +385,8 @@ function StrategiesPageContent() {
     return init as Record<StrategyType, typeof init[string]>;
   });
 
-  const [modalOpen, setModalOpen] = useState(false);
-  const [modalType, setModalType] = useState<StrategyType>("sma");
-  const [modalSymbols, setModalSymbols] = useState("NSE EQ");
-  const [modalTimeframe, setModalTimeframe] = useState<Timeframe>("Day");
-  const [modalPaper, setModalPaper] = useState(true);
-  const [modalParams, setModalParams] = useState<Record<string, number>>(() =>
-    getDefaultParams(STRATEGY_DEFINITIONS[0])
-  );
+  const [nseSymbols, setNseSymbols] = useState<string[]>([]);
+  const [shareQuery, setShareQuery] = useState("");
   const [lastRunnerAt, setLastRunnerAt] = useState<string | null>(null);
   const [lastCronAt, setLastCronAt] = useState<string | null>(null);
   const [lastScanSummary, setLastScanSummary] = useState<
@@ -405,7 +394,7 @@ function StrategiesPageContent() {
   >(null);
   const [scanFeedback, setScanFeedback] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
-  const [expandedCard, setExpandedCard] = useState<StrategyType | null>(null);
+  const [selectedStrategy, setSelectedStrategy] = useState<StrategyType>("sma");
   const [paperTotalPnl, setPaperTotalPnl] = useState<number | null>(null);
 
   // Load persisted strategies on mount (avoid persisting empty state before hydration)
@@ -420,6 +409,15 @@ function StrategiesPageContent() {
             next[strat.type] = {
               ...next[strat.type],
               active: strat.status === "running" || strat.status === "paused",
+              paperTrading: strat.mode !== "live",
+              timeframe: strat.timeframe,
+              params: strat.params ?? next[strat.type].params,
+              symbols:
+                strat.universe === "nse"
+                  ? "NSE EQ"
+                  : strat.symbols?.length
+                    ? strat.symbols.join(", ")
+                    : strat.symbol,
             };
           }
         }
@@ -468,19 +466,19 @@ function StrategiesPageContent() {
     persistStrategies(activeStrategies);
   }, [activeStrategies, mounted]);
 
-  const openModal = useCallback(() => {
-    const def = STRATEGY_DEFINITIONS[0];
-    setModalType(def.id);
-    setModalSymbols("RELIANCE");
-    setModalTimeframe("15min");
-    setModalPaper(true);
-    setModalParams(getDefaultParams(def));
-    setModalOpen(true);
-  }, []);
-
-  const handleModalTypeChange = useCallback((type: StrategyType) => {
-    setModalType(type);
-    setModalParams(getDefaultParams(getStrategyDef(type)));
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/market/nse-eq")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { symbols?: string[] } | null) => {
+        if (!cancelled && Array.isArray(data?.symbols)) setNseSymbols(data.symbols);
+      })
+      .catch(() => {
+        /* share list falls back to the preset label */
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   function parseSymbols(input: string): string[] {
@@ -490,140 +488,62 @@ function StrategiesPageContent() {
       .filter((s) => s.length > 0);
   }
 
-  const handleModalSave = useCallback(() => {
-    const def = getStrategyDef(modalType);
-    if (modalSymbols.trim().toUpperCase() === "NSE EQ") {
-      const newStrategy: ActiveStrategy = {
-        id: `active-${Date.now()}-universe`,
-        name: def.name,
-        type: modalType,
-        symbol: "RELIANCE",
-        symbols: [],
-        universe: "nse",
-        exchange: "NSE",
-        mode: modalPaper ? "paper" : "live",
-        status: "running",
-        signals: 0,
-        pnl: 0,
-        params: { ...modalParams },
-        timeframe: "Day",
-        createdAt: new Date().toISOString(),
-      };
-      setActiveStrategies((prev) => [...prev, newStrategy]);
-      setModalOpen(false);
-      return;
-    }
-    const symbols = parseSymbols(modalSymbols);
-
-    if (symbols.length > 1) {
-      const presetUniverse =
-        symbols.length === TOP100_SYMBOLS.length &&
-        symbols.every((s, i) => s === TOP100_SYMBOLS[i])
-          ? ("top100" as const)
-          : symbols.length === NIFTY50_SYMBOLS.length &&
-              symbols.every((s, i) => s === NIFTY50_SYMBOLS[i])
-            ? ("nifty50" as const)
-            : ("custom" as const);
-      const newStrategy: ActiveStrategy = {
-        id: `active-${Date.now()}-universe`,
-        name: def.name,
-        type: modalType,
-        symbol: symbols[0],
-        symbols,
-        universe: presetUniverse,
-        exchange: "NSE",
-        mode: modalPaper ? "paper" : "live",
-        status: "running",
-        signals: 0,
-        pnl: 0,
-        params: { ...modalParams },
-        timeframe: modalTimeframe,
-        createdAt: new Date().toISOString(),
-      };
-      setActiveStrategies((prev) => [...prev, newStrategy]);
-      setModalOpen(false);
-      return;
-    }
-
-    const newStrategies: ActiveStrategy[] = symbols.map((sym) => ({
-      id: `active-${Date.now()}-${sym}`,
-      name: def.name,
-      type: modalType,
-      symbol: sym,
-      exchange: "NSE",
-      mode: modalPaper ? "paper" : "live",
-      status: "running" as const,
-      signals: 0,
-      pnl: 0,
-      params: { ...modalParams },
-      timeframe: modalTimeframe,
-      createdAt: new Date().toISOString(),
-    }));
-
-    setActiveStrategies((prev) => [...prev, ...newStrategies]);
-    setModalOpen(false);
-  }, [modalType, modalSymbols, modalPaper, modalParams, modalTimeframe]);
-
   const toggleCardActive = useCallback(
     (id: StrategyType) => {
       const state = cardState[id];
+      const def = getStrategyDef(id);
       if (!state.active) {
-        const def = getStrategyDef(id);
-        if (state.symbols.trim().toUpperCase() === "NSE EQ") {
-          const newStrategy: ActiveStrategy = {
-            id: `active-${Date.now()}-universe`,
-            name: def.name,
-            type: id,
-            symbol: "RELIANCE",
-            symbols: [],
-            universe: "nse",
-            exchange: "NSE",
-            mode: state.paperTrading ? "paper" : "live",
-            status: "running",
-            signals: 0,
-            pnl: 0,
-            params: { ...state.params },
-            timeframe: "Day",
-            createdAt: new Date().toISOString(),
-          };
-          setActiveStrategies((prev) => [...prev, newStrategy]);
-          setCardState((prev) => ({
-            ...prev,
-            [id]: { ...prev[id], active: true, timeframe: "Day" },
-          }));
-          return;
-        }
-        const symbols = parseSymbols(state.symbols);
-        const newStrategies: ActiveStrategy[] = symbols.map((sym) => ({
-          id: `active-${Date.now()}-${sym}`,
+        const nse = state.symbols.trim().toUpperCase() === "NSE EQ";
+        const symbols = nse ? [] : parseSymbols(state.symbols);
+        if (!nse && symbols.length === 0) return;
+        const universe =
+          nse
+            ? ("nse" as const)
+            : symbols.length > 1
+              ? symbols.length === TOP100_SYMBOLS.length &&
+                symbols.every((s, i) => s === TOP100_SYMBOLS[i])
+                ? ("top100" as const)
+                : symbols.length === NIFTY50_SYMBOLS.length &&
+                    symbols.every((s, i) => s === NIFTY50_SYMBOLS[i])
+                  ? ("nifty50" as const)
+                  : symbols.length === BANK_NIFTY_SYMBOLS.length &&
+                      symbols.every((s, i) => s === BANK_NIFTY_SYMBOLS[i])
+                    ? ("banknifty" as const)
+                    : ("custom" as const)
+              : undefined;
+        const newStrategy: ActiveStrategy = {
+          id: `active-${Date.now()}-universe`,
           name: def.name,
           type: id,
-          symbol: sym,
+          symbol: nse ? "RELIANCE" : symbols[0],
+          ...(universe ? { symbols: nse ? [] : symbols, universe } : {}),
           exchange: "NSE",
           mode: state.paperTrading ? "paper" : "live",
-          status: "running" as const,
+          status: "running",
           signals: 0,
           pnl: 0,
           params: { ...state.params },
-          timeframe: state.timeframe,
+          timeframe: nse ? "Day" : state.timeframe,
           createdAt: new Date().toISOString(),
+        };
+        setActiveStrategies((prev) => [
+          ...prev.filter((s) => s.type !== id),
+          newStrategy,
+        ]);
+        setCardState((prev) => ({
+          ...prev,
+          [id]: {
+            ...prev[id],
+            active: true,
+            timeframe: nse ? "Day" : prev[id].timeframe,
+          },
         }));
-        setActiveStrategies((prev) => [...prev, ...newStrategies]);
-      } else if (state.symbols.trim().toUpperCase() === "NSE EQ") {
-        setActiveStrategies((prev) =>
-          prev.filter((s) => !(s.type === id && s.universe === "nse"))
-        );
-      } else {
-        const symbols = parseSymbols(state.symbols);
-        setActiveStrategies((prev) =>
-          prev.filter(
-            (s) => !(s.type === id && symbols.includes(s.symbol))
-          )
-        );
+        return;
       }
+      setActiveStrategies((prev) => prev.filter((s) => s.type !== id));
       setCardState((prev) => ({
         ...prev,
-        [id]: { ...prev[id], active: !prev[id].active },
+        [id]: { ...prev[id], active: false },
       }));
     },
     [cardState]
@@ -643,26 +563,21 @@ function StrategiesPageContent() {
     setActiveStrategies((prev) => prev.filter((s) => s.id !== id));
   }, []);
 
-  const applyPreset = (target: "card" | "modal", cardId: StrategyType | null, preset: string) => {
+  const applyPreset = (cardId: StrategyType, preset: string) => {
     let symbols = "";
     if (preset === "nifty50") symbols = NIFTY50_SYMBOLS.join(", ");
     else if (preset === "banknifty") symbols = BANK_NIFTY_SYMBOLS.join(", ");
     else if (preset === "top100") symbols = TOP100_SYMBOLS.join(", ");
     else if (preset === "nse") symbols = "NSE EQ";
-
-    if (target === "modal") {
-      setModalSymbols(symbols);
-      if (preset === "nse") setModalTimeframe("Day");
-    } else if (cardId) {
-      setCardState((prev) => ({
-        ...prev,
-        [cardId]: {
-          ...prev[cardId],
-          symbols,
-          timeframe: preset === "nse" ? "Day" : prev[cardId].timeframe,
-        },
-      }));
-    }
+    setShareQuery("");
+    setCardState((prev) => ({
+      ...prev,
+      [cardId]: {
+        ...prev[cardId],
+        symbols,
+        timeframe: preset === "nse" ? "Day" : prev[cardId].timeframe,
+      },
+    }));
   };
 
   // Performance stats
@@ -791,6 +706,30 @@ function StrategiesPageContent() {
     categoryFilter === "all" ? true : d.category === categoryFilter
   );
 
+  useEffect(() => {
+    const visible = STRATEGY_DEFINITIONS.filter((def) =>
+      categoryFilter === "all" ? true : def.category === categoryFilter
+    );
+    if (
+      visible.length > 0 &&
+      !visible.some((def) => def.id === selectedStrategy)
+    ) {
+      setSelectedStrategy(visible[0].id);
+      setShareQuery("");
+    }
+  }, [categoryFilter, selectedStrategy]);
+  const selectedDef = getStrategyDef(selectedStrategy);
+  const selectedState = cardState[selectedStrategy];
+  const selectedIsNse =
+    selectedState.symbols.trim().toUpperCase() === "NSE EQ";
+  const selectedSymbols = selectedIsNse
+    ? nseSymbols
+    : parseSymbols(selectedState.symbols);
+  const shareNeedle = shareQuery.trim().toUpperCase();
+  const visibleShares = shareNeedle
+    ? selectedSymbols.filter((symbol) => symbol.includes(shareNeedle))
+    : selectedSymbols;
+
   if (!mounted) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-3 text-text-secondary">
@@ -811,19 +750,6 @@ function StrategiesPageContent() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setSection("backtest")}
-            className={cn(
-              "inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium transition-colors",
-              pageSection === "backtest"
-                ? "border-accent bg-accent-muted text-brand"
-                : "border-border bg-bg-secondary text-text-secondary hover:border-accent/40"
-            )}
-          >
-            <BarChart3 className="h-4 w-4" />
-            Backtest
-          </button>
           <button
             type="button"
             onClick={() => setSection("audit")}
@@ -854,13 +780,6 @@ function StrategiesPageContent() {
               <Play className="h-4 w-4" />
             )}
             Run scan now
-          </button>
-          <button
-            onClick={openModal}
-            className="inline-flex items-center gap-2 rounded-xl bg-accent text-brand px-5 py-2.5 text-sm font-medium text-text-primary transition-colors hover:bg-accent-hover"
-          >
-            <Plus className="h-4 w-4" />
-            Create Strategy
           </button>
         </div>
       </div>
@@ -899,12 +818,6 @@ function StrategiesPageContent() {
         activeCount={activeStrategies.length}
         runningCount={runningCount}
       />
-
-      {pageSection === "backtest" && (
-        <div className="space-y-4">
-          <BacktestPanel />
-        </div>
-      )}
 
       {pageSection === "audit" && (
         <div className="space-y-4">
@@ -1007,182 +920,242 @@ function StrategiesPageContent() {
         </p>
       </div>
 
-      {/* Strategy types — compact list */}
-      <div className="rounded-xl border border-border bg-bg-secondary divide-y divide-border">
+      <div className="flex flex-wrap gap-3">
         {filteredDefinitions.map((def) => {
           const state = cardState[def.id];
           const Icon = def.icon;
-          const expanded = expandedCard === def.id;
+          const selected = selectedStrategy === def.id;
           return (
-            <div key={def.id} className="px-4 py-3">
-              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                <div
+            <button
+              key={def.id}
+              type="button"
+              onClick={() => {
+                setSelectedStrategy(def.id);
+                setShareQuery("");
+              }}
+              className={cn(
+                "flex min-w-[168px] shrink-0 flex-col items-start gap-2 rounded-xl border px-3 py-3 text-left transition-colors",
+                selected
+                  ? "border-accent bg-accent-muted shadow-sm ring-1 ring-accent/30"
+                  : "border-border bg-bg-secondary hover:border-accent/40"
+              )}
+            >
+              <span className="flex w-full items-center justify-between gap-2">
+                <span
                   className={cn(
-                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
-                    state.active ? "bg-accent/25 text-accent" : "bg-bg-tertiary text-text-secondary"
+                    "flex h-8 w-8 items-center justify-center rounded-lg",
+                    state.active
+                      ? "bg-accent/25 text-accent"
+                      : "bg-bg-tertiary text-text-secondary"
                   )}
                 >
                   <Icon className="h-4 w-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm font-semibold text-text-primary">{def.name}</h3>
-                    <span
-                      className={cn(
-                        "text-[10px] font-medium uppercase",
-                        def.category === "advanced" ? "text-purple-400" : "text-text-tertiary"
-                      )}
-                    >
-                      {def.category}
-                    </span>
-                    <span className="text-[10px] text-text-tertiary">
-                      {def.winRate}% win · {def.riskLevel} risk
-                    </span>
-                  </div>
-                  <p className="text-xs text-text-tertiary line-clamp-2 sm:line-clamp-1">{def.description}</p>
-                </div>
+                </span>
                 <span
                   className={cn(
-                    "inline-flex h-2 w-2 shrink-0 rounded-full",
-                    state.active ? "bg-profit" : "bg-border-light"
-                  )}
-                  title={state.active ? "Active" : "Inactive"}
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCardState((prev) => ({
-                      ...prev,
-                      [def.id]: {
-                        ...prev[def.id],
-                        paperTrading: !prev[def.id].paperTrading,
-                      },
-                    }))
-                  }
-                  className={cn(
-                    "shrink-0 rounded-lg px-2 py-1 text-[10px] font-medium",
-                    state.paperTrading
-                      ? "bg-amber-500/10 text-amber-400"
-                      : "bg-red-500/10 text-red-400"
-                  )}
-                >
-                  {state.paperTrading ? "Paper" : "Live"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setExpandedCard(expanded ? null : def.id)}
-                  className="shrink-0 rounded-lg border border-border px-2 py-1 text-[10px] text-text-secondary hover:bg-bg-tertiary"
-                >
-                  {expanded ? "Hide" : "Configure"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => toggleCardActive(def.id)}
-                  className={cn(
-                    "shrink-0 rounded-lg px-3 py-1 text-[10px] font-semibold",
+                    "rounded-full px-2 py-0.5 text-[10px] font-medium",
                     state.active
                       ? "bg-emerald-100 text-emerald-900"
-                      : "bg-accent text-brand"
+                      : "bg-bg-tertiary text-text-tertiary"
                   )}
                 >
-                  {state.active ? "On" : "Activate"}
-                </button>
-              </div>
-
-              {expanded && (
-                <div className="mt-3 space-y-3 border-t border-border pt-3">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {def.params.map((p) => (
-                      <div key={p.key}>
-                        <label className="mb-0.5 block text-[10px] text-text-tertiary">
-                          {p.label}
-                        </label>
-                        <input
-                          type="number"
-                          value={state.params[p.key]}
-                          onChange={(e) =>
-                            setCardState((prev) => ({
-                              ...prev,
-                              [def.id]: {
-                                ...prev[def.id],
-                                params: {
-                                  ...prev[def.id].params,
-                                  [p.key]: Number(e.target.value),
-                                },
-                              },
-                            }))
-                          }
-                          className="w-full rounded border border-border bg-bg-primary px-2 py-1 text-xs text-text-primary outline-none focus:border-accent"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap items-end gap-2">
-                    <div className="min-w-[200px] flex-1">
-                      <label className="mb-0.5 block text-[10px] text-text-tertiary">
-                        Symbols
-                      </label>
-                      <input
-                        type="text"
-                        value={state.symbols}
-                        onChange={(e) =>
-                          setCardState((prev) => ({
-                            ...prev,
-                            [def.id]: { ...prev[def.id], symbols: e.target.value },
-                          }))
-                        }
-                        className="w-full rounded border border-border bg-bg-primary px-2 py-1 text-xs uppercase text-text-primary outline-none focus:border-accent"
-                      />
-                    </div>
-                    <div className="w-28">
-                      <label className="mb-0.5 block text-[10px] text-text-tertiary">
-                        Timeframe
-                      </label>
-                      <select
-                        value={state.timeframe}
-                        onChange={(e) =>
-                          setCardState((prev) => ({
-                            ...prev,
-                            [def.id]: {
-                              ...prev[def.id],
-                              timeframe: e.target.value as Timeframe,
-                            },
-                          }))
-                        }
-                        className="w-full rounded border border-border bg-bg-primary px-2 py-1 text-xs text-text-primary outline-none focus:border-accent"
-                      >
-                        {TIMEFRAMES.map((tf) => (
-                          <option key={tf} value={tf}>
-                            {tf}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    {[
-                      { label: "Nifty 50", key: "nifty50" },
-                      { label: "Bank Nifty", key: "banknifty" },
-                      { label: "Top 100", key: "top100" },
-                      { label: "NSE EQ", key: "nse" },
-                    ].map((preset) => (
-                      <button
-                        key={preset.key}
-                        type="button"
-                        onClick={() => applyPreset("card", def.id, preset.key)}
-                        className="rounded px-2 py-1 text-[10px] font-medium text-accent bg-accent-muted hover:bg-accent-hover/20"
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
+                  {state.active ? "On" : "Off"}
+                </span>
+              </span>
+              <span className="text-sm font-semibold text-text-primary">
+                {def.name}
+              </span>
+              <span className="text-[10px] text-text-tertiary">
+                {state.paperTrading ? "Paper" : "Live"} · {state.timeframe}
+              </span>
+            </button>
           );
         })}
       </div>
 
-      {/* Active strategies — quick link */}
-      <div className="rounded-xl border border-border bg-bg-secondary px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="rounded-xl border border-border bg-bg-secondary">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-4 sm:px-6">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold text-text-primary">
+              {selectedDef.name}
+            </h2>
+            <p className="mt-1 text-sm text-text-secondary">
+              {selectedDef.description}
+            </p>
+            <p className="mt-1 text-xs text-text-tertiary">
+              {selectedDef.winRate}% historical win rate · {selectedDef.riskLevel} risk · {selectedDef.bestFor}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setCardState((prev) => ({
+                  ...prev,
+                  [selectedStrategy]: {
+                    ...prev[selectedStrategy],
+                    paperTrading: !prev[selectedStrategy].paperTrading,
+                  },
+                }))
+              }
+              className={cn(
+                "rounded-lg px-3 py-1.5 text-xs font-medium",
+                selectedState.paperTrading
+                  ? "bg-amber-500/10 text-amber-400"
+                  : "bg-red-500/10 text-red-400"
+              )}
+            >
+              {selectedState.paperTrading ? "Paper" : "Live"}
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleCardActive(selectedStrategy)}
+              className={cn(
+                "rounded-lg px-4 py-1.5 text-xs font-semibold",
+                selectedState.active
+                  ? "bg-emerald-100 text-emerald-900"
+                  : "bg-accent text-brand"
+              )}
+            >
+              {selectedState.active ? "Turn off" : "Activate"}
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-4 px-4 py-4 sm:px-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {selectedDef.params.map((p) => (
+              <div key={p.key}>
+                <label className="mb-1 block text-xs text-text-tertiary">
+                  {p.label}
+                </label>
+                <input
+                  type="number"
+                  value={selectedState.params[p.key]}
+                  onChange={(e) =>
+                    setCardState((prev) => ({
+                      ...prev,
+                      [selectedStrategy]: {
+                        ...prev[selectedStrategy],
+                        params: {
+                          ...prev[selectedStrategy].params,
+                          [p.key]: Number(e.target.value),
+                        },
+                      },
+                    }))
+                  }
+                  className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary outline-none focus:border-accent"
+                />
+              </div>
+            ))}
+            <div>
+              <label className="mb-1 block text-xs text-text-tertiary">
+                Timeframe
+              </label>
+              <select
+                value={selectedState.timeframe}
+                onChange={(e) =>
+                  setCardState((prev) => ({
+                    ...prev,
+                    [selectedStrategy]: {
+                      ...prev[selectedStrategy],
+                      timeframe: e.target.value as Timeframe,
+                    },
+                  }))
+                }
+                className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary outline-none focus:border-accent"
+              >
+                {TIMEFRAMES.map((tf) => (
+                  <option key={tf} value={tf}>
+                    {tf}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-text-primary">
+                  Shares this strategy scans
+                </h3>
+                <p className="text-xs text-text-tertiary">
+                  {selectedIsNse
+                    ? `NSE mainboard EQ · ${selectedSymbols.length || "loading"} shares`
+                    : `${selectedSymbols.length} share${selectedSymbols.length === 1 ? "" : "s"}`}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { label: "Nifty 50", key: "nifty50" },
+                  { label: "Bank Nifty", key: "banknifty" },
+                  { label: "Top 100", key: "top100" },
+                  { label: "NSE EQ", key: "nse" },
+                ].map((preset) => (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    onClick={() => applyPreset(selectedStrategy, preset.key)}
+                    className="rounded-lg bg-accent-muted px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent-hover/20"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {!selectedIsNse && (
+              <input
+                type="text"
+                value={selectedState.symbols}
+                onChange={(e) =>
+                  setCardState((prev) => ({
+                    ...prev,
+                    [selectedStrategy]: {
+                      ...prev[selectedStrategy],
+                      symbols: e.target.value,
+                    },
+                  }))
+                }
+                placeholder="RELIANCE, TCS, INFY"
+                className="mb-3 w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm uppercase text-text-primary outline-none focus:border-accent"
+              />
+            )}
+
+            <input
+              type="search"
+              value={shareQuery}
+              onChange={(e) => setShareQuery(e.target.value)}
+              placeholder="Find a share"
+              className="mb-3 w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary outline-none focus:border-accent"
+            />
+
+            <div className="max-h-[60vh] min-h-[280px] overflow-y-auto rounded-xl border border-border bg-bg-primary p-3">
+              {visibleShares.length === 0 ? (
+                <p className="px-1 py-6 text-center text-sm text-text-tertiary">
+                  {selectedIsNse && nseSymbols.length === 0
+                    ? "Loading the NSE EQ share list…"
+                    : "No shares match this filter."}
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {visibleShares.map((symbol) => (
+                    <span
+                      key={symbol}
+                      className="rounded-md border border-border bg-bg-secondary px-2 py-1 font-mono text-xs text-text-primary"
+                    >
+                      {symbol}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-bg-secondary px-4 py-3">
         <p className="text-sm text-text-secondary">
           <span className="font-medium text-text-primary">Active:</span>{" "}
           {activeStrategies.length === 0
@@ -1200,194 +1173,10 @@ function StrategiesPageContent() {
           onClick={() => setSection("active")}
           className="text-xs font-medium text-accent hover:underline"
         >
-          View all →
+          Open active strategies →
         </button>
       </div>
-
         </>
-      )}
-
-      {/* Create Strategy Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
-          <div
-            className="absolute inset-0 bg-brand/25 backdrop-blur-sm"
-            onClick={() => setModalOpen(false)}
-          />
-          <div className="relative w-full max-w-md rounded-xl border border-border bg-bg-secondary p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <div className="mb-5 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-text-primary">
-                Create Strategy
-              </h2>
-              <button
-                onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1.5 text-text-secondary transition-colors hover:bg-bg-tertiary hover:text-text-primary"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              {/* Strategy type */}
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-text-secondary">
-                  Strategy Type
-                </label>
-                <div className="relative">
-                  <select
-                    value={modalType}
-                    onChange={(e) =>
-                      handleModalTypeChange(e.target.value as StrategyType)
-                    }
-                    className="w-full appearance-none rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary outline-none transition-colors focus:border-accent"
-                  >
-                    {STRATEGY_DEFINITIONS.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-tertiary" />
-                </div>
-              </div>
-
-              {/* Symbols (multi-symbol) */}
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-text-secondary">
-                  Symbols (comma-separated)
-                </label>
-                <input
-                  type="text"
-                  value={modalSymbols}
-                  onChange={(e) => setModalSymbols(e.target.value)}
-                  placeholder="RELIANCE, TCS, INFY"
-                  className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm uppercase text-text-primary outline-none transition-colors focus:border-accent placeholder:text-text-tertiary placeholder:normal-case"
-                />
-                <div className="flex items-center gap-2 mt-2">
-                  <span className="text-[10px] text-text-tertiary">Presets:</span>
-                  {[
-                    { label: "Nifty 50", key: "nifty50" },
-                    { label: "Bank Nifty", key: "banknifty" },
-                    { label: "Top 100", key: "top100" },
-                    { label: "NSE EQ", key: "nse" },
-                  ].map((preset) => (
-                    <button
-                      key={preset.key}
-                      onClick={() => applyPreset("modal", null, preset.key)}
-                      className="rounded px-2 py-0.5 text-[10px] font-medium text-accent bg-accent-muted hover:bg-accent-hover/20 transition-colors"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-                {parseSymbols(modalSymbols).length > 1 && (
-                  <p className="mt-2 text-[10px] text-text-tertiary rounded-lg border border-border bg-bg-tertiary/30 p-3">
-                    Universe mode: one strategy scans all {parseSymbols(modalSymbols).length} symbols.
-                    Buys are ranked globally by how many strategy types agree on each symbol;
-                    only open position slots are filled each scan (see Settings → max positions).
-                  </p>
-                )}
-              </div>
-
-              {/* Timeframe */}
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-text-secondary">
-                  Timeframe
-                </label>
-                <div className="relative">
-                  <select
-                    value={modalTimeframe}
-                    onChange={(e) =>
-                      setModalTimeframe(e.target.value as Timeframe)
-                    }
-                    className="w-full appearance-none rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary outline-none transition-colors focus:border-accent"
-                  >
-                    {TIMEFRAMES.map((tf) => (
-                      <option key={tf} value={tf}>
-                        {tf}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-tertiary" />
-                </div>
-              </div>
-
-              {/* Dynamic params */}
-              <div>
-                <span className="mb-2 block text-sm font-medium text-text-secondary">
-                  Parameters
-                </span>
-                <div className="grid grid-cols-2 gap-3">
-                  {getStrategyDef(modalType).params.map((p) => (
-                    <div key={p.key}>
-                      <label className="mb-1 block text-xs text-text-tertiary">
-                        {p.label}
-                      </label>
-                      <input
-                        type="number"
-                        value={modalParams[p.key] ?? p.defaultValue}
-                        onChange={(e) =>
-                          setModalParams((prev) => ({
-                            ...prev,
-                            [p.key]: Number(e.target.value),
-                          }))
-                        }
-                        className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary outline-none transition-colors focus:border-accent"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Paper / Live */}
-              <div className="flex items-center justify-between rounded-lg border border-border bg-bg-tertiary px-4 py-3">
-                <span className="text-sm text-text-secondary">Trading Mode</span>
-                <button
-                  onClick={() => setModalPaper((p) => !p)}
-                  className="relative inline-flex h-7 w-[120px] items-center rounded-full bg-bg-tertiary p-0.5"
-                >
-                  <span
-                    className={cn(
-                      "absolute h-6 w-[58px] rounded-full transition-all duration-200",
-                      modalPaper
-                        ? "left-0.5 bg-amber-500/30"
-                        : "left-[60px] bg-red-500/30"
-                    )}
-                  />
-                  <span
-                    className={cn(
-                      "relative z-10 w-1/2 text-center text-xs font-medium transition-colors",
-                      modalPaper ? "text-amber-300" : "text-text-tertiary"
-                    )}
-                  >
-                    Paper
-                  </span>
-                  <span
-                    className={cn(
-                      "relative z-10 w-1/2 text-center text-xs font-medium transition-colors",
-                      !modalPaper ? "text-red-300" : "text-text-tertiary"
-                    )}
-                  >
-                    Live
-                  </span>
-                </button>
-              </div>
-
-              {/* Save */}
-              <button
-                onClick={handleModalSave}
-                className="w-full rounded-xl bg-accent text-brand py-2.5 text-sm font-semibold text-text-primary transition-colors hover:bg-accent-hover"
-              >
-                Save &amp; Activate
-                {parseSymbols(modalSymbols).length > 1 && (
-                  <span className="ml-1 text-text-secondary">
-                    ({parseSymbols(modalSymbols).length} symbols)
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
     </div>

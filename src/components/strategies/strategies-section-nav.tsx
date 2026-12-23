@@ -1,9 +1,9 @@
 "use client";
 
-import { BarChart3, BrainCircuit, ScrollText, Zap } from "lucide-react";
+import { BrainCircuit, ScrollText, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type StrategiesSection = "configure" | "active" | "backtest" | "audit";
+export type StrategiesSection = "configure" | "active" | "audit";
 
 const SECTIONS: {
   id: StrategiesSection;
@@ -17,7 +17,7 @@ const SECTIONS: {
     label: "Configure strategies",
     shortLabel: "Configure",
     icon: BrainCircuit,
-    description: "Cards, parameters, activate",
+    description: "Tiles, shares, activate",
   },
   {
     id: "active",
@@ -25,13 +25,6 @@ const SECTIONS: {
     shortLabel: "Active",
     icon: Zap,
     description: "Running list and controls",
-  },
-  {
-    id: "backtest",
-    label: "Backtest",
-    shortLabel: "Backtest",
-    icon: BarChart3,
-    description: "Historical simulation",
   },
   {
     id: "audit",
@@ -130,12 +123,8 @@ export default function StrategiesSectionNav({
 export function strategiesSectionFromParam(
   value: string | null
 ): StrategiesSection | null {
-  if (
-    value === "configure" ||
-    value === "active" ||
-    value === "backtest" ||
-    value === "audit"
-  ) {
+  if (value === "backtest") return "configure";
+  if (value === "configure" || value === "active" || value === "audit") {
     return value;
   }
   return null;
