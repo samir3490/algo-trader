@@ -250,18 +250,32 @@ export async function dhanListTradeOrderIds(
   const toKey = istDateKey(to);
   const ids = new Set<string>();
 
-  for (let page = 0; page < 12; page += 1) {
-    const res = await dhanFetch<unknown>(
-      creds,
-      `/trades/${fromKey}/${toKey}/${page}`
+  // Pages are independent. Fetch a few at a time so a long history
+  // does not wait on twelve sequential round trips.
+  for (let page = 0; page < 12; page += 3) {
+    const batch = [page, page + 1, page + 2].filter((n) => n < 12);
+    const results = await Promise.all(
+      batch.map((n) =>
+        dhanFetch<unknown>(creds, `/trades/${fromKey}/${toKey}/${n}`)
+      )
     );
-    if (!res.ok) break;
-    const rows = tradeRows(res.data);
-    if (rows.length === 0) break;
-    for (const row of rows) {
-      const id = String(row.orderId || row.order_id || "").trim();
-      if (id) ids.add(id);
+    let stop = false;
+    for (const res of results) {
+      if (!res.ok) {
+        stop = true;
+        break;
+      }
+      const rows = tradeRows(res.data);
+      if (rows.length === 0) {
+        stop = true;
+        break;
+      }
+      for (const row of rows) {
+        const id = String(row.orderId || row.order_id || "").trim();
+        if (id) ids.add(id);
+      }
     }
+    if (stop) break;
   }
 
   return [...ids];
@@ -284,15 +298,20 @@ export async function dhanGetHoldings(
     const qty = dhanHoldingQty(h);
     if (!symbol || qty <= 0) continue;
     const avgPrice = dhanHoldingAvgPrice(h);
+    const exchangeSegment = String(h.exchangeSegment || h.exchange || "NSE_EQ");
     out.push({
       symbol,
-      exchange: "NSE",
+      exchange: exchangeSegment.toUpperCase().includes("BSE") ? "BSE" : "NSE",
       qty,
       avgPrice,
       // Do not synthesize LTP from avg — that made Invested/LTP look identical.
       ltp: dhanRowLtp(h),
       product: "CNC",
       source: "holding",
+      securityId: String(h.securityId || h.security_id || "").trim() || undefined,
+      exchangeSegment: exchangeSegment.toUpperCase().includes("BSE")
+        ? "BSE_EQ"
+        : "NSE_EQ",
     });
   }
   return out;
@@ -315,16 +334,19 @@ export async function dhanGetPositions(
     const qty = Math.floor(num(p.netQty ?? p.quantity ?? p.qty));
     if (!symbol || qty === 0) continue;
     if (qty < 0) continue; // short — algo path is long-only today
+    const exchangeSegment = String(p.exchangeSegment || "NSE_EQ");
     out.push({
       symbol,
-      exchange: String(p.exchangeSegment || "NSE_EQ").includes("BSE")
-        ? "BSE"
-        : "NSE",
+      exchange: exchangeSegment.toUpperCase().includes("BSE") ? "BSE" : "NSE",
       qty,
       avgPrice: dhanPositionAvgPrice(p),
       ltp: dhanRowLtp(p),
       product: productFromDhan(p.productType ?? p.product),
       source: "position",
+      securityId: String(p.securityId || p.security_id || "").trim() || undefined,
+      exchangeSegment: exchangeSegment.toUpperCase().includes("BSE")
+        ? "BSE_EQ"
+        : "NSE_EQ",
     });
   }
   return out;
@@ -514,7 +536,51 @@ export async function dhanGetQuotesForSymbols(
   }
 
   if (Object.keys(body).length === 0) return new Map();
+  return dhanMarketfeedQuotes(creds, body, idToKey);
+}
 
+/**
+ * Quote instruments that already include a Dhan security id.
+ * Holdings and positions return that id, so Live Trading can skip the 29 MB scrip master.
+ */
+export async function dhanGetQuotesForSecurityIds(
+  creds: DhanCredentials,
+  instruments: Array<{
+    symbol: string;
+    exchange?: string;
+    securityId?: string;
+    exchangeSegment?: string;
+  }>
+): Promise<Map<string, DhanLiveQuote>> {
+  const body: Record<string, number[]> = {};
+  const idToKey = new Map<string, string>();
+
+  for (const item of instruments) {
+    const symbol = String(item.symbol || "")
+      .trim()
+      .toUpperCase();
+    const idNum = Number(item.securityId);
+    if (!symbol || !Number.isFinite(idNum) || idNum <= 0) continue;
+    const exchange = (item.exchange || "NSE").trim().toUpperCase();
+    const seg =
+      item.exchangeSegment ||
+      (exchange === "BSE" ? "BSE_EQ" : "NSE_EQ");
+    if (!body[seg]) body[seg] = [];
+    if (!body[seg].includes(idNum)) body[seg].push(idNum);
+    const symKey = symbolExchangeKey(symbol, exchange);
+    idToKey.set(`${seg}:${idNum}`, symKey);
+    idToKey.set(`${seg}:${String(idNum)}`, symKey);
+  }
+
+  if (Object.keys(body).length === 0) return new Map();
+  return dhanMarketfeedQuotes(creds, body, idToKey);
+}
+
+async function dhanMarketfeedQuotes(
+  creds: DhanCredentials,
+  body: Record<string, number[]>,
+  idToKey: Map<string, string>
+): Promise<Map<string, DhanLiveQuote>> {
   const res = await dhanFetch<unknown>(creds, "/marketfeed/ohlc", {
     method: "POST",
     body: JSON.stringify(body),

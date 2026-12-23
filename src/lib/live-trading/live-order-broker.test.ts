@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  liveOrderBrokerIsTagged,
   liveOrderMatchesBroker,
   resolveLiveOrderBroker,
 } from "./live-order-broker";
@@ -56,6 +57,21 @@ describe("resolveLiveOrderBroker", () => {
     };
     assert.equal(resolveLiveOrderBroker(fill, new Set(["112111182198"])), "zerodha");
     assert.equal(liveOrderMatchesBroker(fill, "dhan"), false);
+  });
+
+  it("knows a fill is tagged before the Dhan order-id lookup returns", () => {
+    assert.equal(liveOrderBrokerIsTagged({ broker: "dhan" }), true);
+    assert.equal(
+      liveOrderBrokerIsTagged({ reason: "Algo live BUY · Dhan" }),
+      true
+    );
+    assert.equal(
+      liveOrderBrokerIsTagged({
+        orderId: "250123000123456",
+        reason: "Manual BUY",
+      }),
+      false
+    );
   });
 
   it("reads Dhan from legacy reason text when the broker field is missing", () => {

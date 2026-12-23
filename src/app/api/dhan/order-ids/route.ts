@@ -11,6 +11,10 @@ import {
 } from "@/lib/brokers/dhan/client";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
+
+const orderIdCache = new Map<string, { ids: string[]; ts: number }>();
+const ORDER_ID_CACHE_MS = 10 * 60 * 1000;
 
 async function requireUid(request: NextRequest): Promise<string | null> {
   const authHeader = request.headers.get("authorization") || "";
@@ -47,6 +51,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ connected: false, orderIds: [] });
     }
 
+    const cached = orderIdCache.get(userId);
+    if (cached && Date.now() - cached.ts < ORDER_ID_CACHE_MS) {
+      return NextResponse.json({ connected: true, orderIds: cached.ids });
+    }
+
     const [dayOrders, historyIds] = await Promise.all([
       dhanListOrders(token),
       dhanListTradeOrderIds(token, 90),
@@ -56,10 +65,12 @@ export async function GET(request: NextRequest) {
       if (order.orderId) orderIds.add(order.orderId);
     }
     for (const id of historyIds) orderIds.add(id);
+    const ids = [...orderIds];
+    orderIdCache.set(userId, { ids, ts: Date.now() });
 
     return NextResponse.json({
       connected: true,
-      orderIds: [...orderIds],
+      orderIds: ids,
     });
   } catch (e) {
     return NextResponse.json(

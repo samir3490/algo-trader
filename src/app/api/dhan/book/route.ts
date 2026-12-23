@@ -9,19 +9,16 @@ import {
   dhanGetFundLimits,
   dhanGetHoldings,
   dhanGetPositions,
-  dhanGetQuotesForSymbols,
+  dhanGetQuotesForSecurityIds,
   dhanListOrders,
   type DhanLiveQuote,
 } from "@/lib/brokers/dhan/client";
-import { enrichHoldingRow } from "@/lib/market-data/enrich-holdings";
 
 export const dynamic = "force-dynamic";
 
 async function requireUid(request: NextRequest): Promise<string | null> {
   const authHeader = request.headers.get("authorization") || "";
-  const idToken = authHeader.startsWith("Bearer ")
-    ? authHeader.slice(7)
-    : "";
+  const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
   if (!idToken) return null;
   try {
     const decoded = await getAdminAuth().verifyIdToken(idToken);
@@ -35,9 +32,34 @@ function quoteKey(symbol: string, exchange?: string): string {
   return `${symbol.trim().toUpperCase()}:${(exchange || "NSE").trim().toUpperCase()}`;
 }
 
+function markLot(
+  qty: number,
+  avgPrice: number,
+  brokerLtp: number,
+  quote?: DhanLiveQuote
+) {
+  const ltp = quote?.ltp && quote.ltp > 0 ? quote.ltp : brokerLtp;
+  const mark = ltp > 0 ? ltp : avgPrice;
+  const invested = qty * avgPrice;
+  const currentValue = qty * mark;
+  const pnl = currentValue - invested;
+  const dayChange =
+    quote?.changePercent ??
+    (quote?.close && quote.close > 0 ? ((mark - quote.close) / quote.close) * 100 : 0);
+  return {
+    last_price: mark,
+    close_price: quote?.close && quote.close > 0 ? quote.close : avgPrice,
+    pnl,
+    day_change_percentage: dayChange,
+    invested,
+    price_source: ltp > 0 ? "dhan" : "average",
+  };
+}
+
 /**
  * Live Trading account book for Dhan — funds + holdings + positions + day orders.
- * Shape mirrors Zerodha routes enough for the Live Trading UI mapper.
+ * Prices come from the portfolio rows and one market-feed call keyed by security id.
+ * The scrip master is not downloaded on this path.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -81,63 +103,15 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // Prefer Dhan live OHLC/LTP (access token); Yahoo fills gaps inside enrichHoldingRow.
     let dhanQuotes = new Map<string, DhanLiveQuote>();
     try {
-      const instruments = [
-        ...holdings.map((h) => ({ symbol: h.symbol, exchange: h.exchange })),
-        ...positions.map((p) => ({ symbol: p.symbol, exchange: p.exchange })),
-      ];
-      dhanQuotes = await dhanGetQuotesForSymbols(token, instruments);
+      dhanQuotes = await dhanGetQuotesForSecurityIds(token, [
+        ...holdings,
+        ...positions,
+      ]);
     } catch {
       dhanQuotes = new Map();
     }
-
-    const enrichedHoldings = await Promise.all(
-      holdings.map((h) => {
-        const q = dhanQuotes.get(quoteKey(h.symbol, h.exchange));
-        return enrichHoldingRow(
-          {
-            symbol: h.symbol,
-            exchange: h.exchange,
-            quantity: h.qty,
-            average_price: h.avgPrice,
-            last_price: 0,
-          },
-          null,
-          q
-            ? {
-                seedLtp: q.ltp,
-                seedDayChangePercent: q.changePercent,
-                seedSource: "dhan",
-              }
-            : undefined
-        );
-      })
-    );
-
-    const enrichedPositions = await Promise.all(
-      positions.map((p) => {
-        const q = dhanQuotes.get(quoteKey(p.symbol, p.exchange));
-        return enrichHoldingRow(
-          {
-            symbol: p.symbol,
-            exchange: p.exchange,
-            quantity: p.qty,
-            average_price: p.avgPrice,
-            last_price: 0,
-          },
-          null,
-          q
-            ? {
-                seedLtp: q.ltp,
-                seedDayChangePercent: q.changePercent,
-                seedSource: "dhan",
-              }
-            : undefined
-        );
-      })
-    );
 
     return NextResponse.json({
       connected: true,
@@ -150,29 +124,47 @@ export async function GET(request: NextRequest) {
         openingBalance: 0,
         withdrawable: 0,
       },
-      holdings: enrichedHoldings.map((h) => ({
-        tradingsymbol: h.tradingsymbol,
-        exchange: h.exchange,
-        quantity: h.quantity,
-        average_price: h.average_price,
-        last_price: h.last_price,
-        pnl: h.pnl,
-        day_change_percentage: h.day_change_percentage,
-        invested: h.invested,
-        price_source: h.priceSource,
-      })),
+      holdings: holdings
+        .filter((h) => h.qty > 0)
+        .map((h) => {
+          const marked = markLot(
+            h.qty,
+            h.avgPrice,
+            h.ltp,
+            dhanQuotes.get(quoteKey(h.symbol, h.exchange))
+          );
+          return {
+            tradingsymbol: h.symbol,
+            exchange: h.exchange,
+            quantity: h.qty,
+            average_price: h.avgPrice,
+            last_price: marked.last_price,
+            pnl: marked.pnl,
+            day_change_percentage: marked.day_change_percentage,
+            invested: marked.invested,
+            price_source: marked.price_source,
+          };
+        }),
       positions: {
-        net: enrichedPositions.map((p, i) => ({
-          tradingsymbol: p.tradingsymbol,
-          exchange: p.exchange,
-          quantity: p.quantity,
-          average_price: p.average_price,
-          last_price: p.last_price,
-          close_price: p.average_price,
-          pnl: p.pnl,
-          product: positions[i]?.product || "CNC",
-          price_source: p.priceSource,
-        })),
+        net: positions.map((p) => {
+          const marked = markLot(
+            p.qty,
+            p.avgPrice,
+            p.ltp,
+            dhanQuotes.get(quoteKey(p.symbol, p.exchange))
+          );
+          return {
+            tradingsymbol: p.symbol,
+            exchange: p.exchange,
+            quantity: p.qty,
+            average_price: p.avgPrice,
+            last_price: marked.last_price,
+            close_price: marked.close_price,
+            pnl: marked.pnl,
+            product: p.product || "CNC",
+            price_source: marked.price_source,
+          };
+        }),
       },
       orders: orders.map((o) => ({
         order_id: o.orderId,

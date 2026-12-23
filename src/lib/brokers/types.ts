@@ -40,6 +40,9 @@ export interface BrokerLotLike {
   ltp: number;
   product: string;
   source: "position" | "holding";
+  /** Broker instrument id, when the portfolio API already returned it. */
+  securityId?: string;
+  exchangeSegment?: string;
 }
 
 export interface BrokerPlaceOrderInput {

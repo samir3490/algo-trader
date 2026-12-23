@@ -85,6 +85,13 @@ function parseScripMaster(text: string): Map<string, InstrumentRow> {
   return map;
 }
 
+/** Test helper — clears the in-memory scrip master. */
+export function resetDhanScripMasterCacheForTests(): void {
+  cache = null;
+  cacheLoadedAt = 0;
+  inflight = null;
+}
+
 async function loadScripMaster(): Promise<Map<string, InstrumentRow>> {
   const now = Date.now();
   if (cache && now - cacheLoadedAt < CACHE_TTL_MS) return cache;

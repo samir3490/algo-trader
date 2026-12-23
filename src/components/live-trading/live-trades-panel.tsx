@@ -59,9 +59,11 @@ export default function LiveTradesPanel({
   cancellingOrderId,
   onCancelOrder,
   brokerLabel = "Zerodha",
+  loading = false,
 }: {
   trades: LiveTradeRow[];
   brokerLabel?: string;
+  loading?: boolean;
   /** Open/pending live orders shown below filled history. */
   openOrders?: Array<{
     orderId: string;
@@ -356,7 +358,12 @@ export default function LiveTradesPanel({
         </div>
       )}
 
-      {enrichedTrades.length === 0 ? (
+      {loading && enrichedTrades.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-16 text-text-tertiary">
+          <Loader2 className="h-8 w-8 mb-3 animate-spin" />
+          <p className="text-sm">Loading trades...</p>
+        </div>
+      ) : enrichedTrades.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-text-tertiary">
           <Clock className="h-10 w-10 mb-3 text-text-tertiary" />
           <p className="text-sm">No live trades yet.</p>

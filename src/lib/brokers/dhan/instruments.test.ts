@@ -1,6 +1,9 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { resolveDhanSecurityId } from "./instruments";
+import {
+  resetDhanScripMasterCacheForTests,
+  resolveDhanSecurityId,
+} from "./instruments";
 
 const SAMPLE_CSV = [
   "SEM_EXM_EXCH_ID,SEM_SEGMENT,SEM_SMST_SECURITY_ID,SEM_INSTRUMENT_NAME,SEM_TRADING_SYMBOL",
@@ -13,6 +16,7 @@ describe("Dhan scrip master cache", () => {
   let fetchCount = 0;
 
   beforeEach(() => {
+    resetDhanScripMasterCacheForTests();
     fetchCount = 0;
     globalThis.fetch = (async () => {
       fetchCount += 1;

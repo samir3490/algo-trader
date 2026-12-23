@@ -5,38 +5,46 @@ import {
   withKiteCredsRetry,
 } from "@/lib/zerodha/resolve-session";
 import { loadDhanQuoteCredsFromRequest } from "@/lib/market-data/dhan-quote-creds";
-import { prefetchDhanQuotes, fetchDhanQuote } from "@/lib/market-data/dhan-quotes";
+import { prefetchDhanQuotes, peekDhanQuote } from "@/lib/market-data/dhan-quotes";
+
+export const maxDuration = 30;
 
 export async function GET(request: NextRequest) {
   const accountId = request.nextUrl.searchParams.get("accountId");
-  const dhanCreds = await loadDhanQuoteCredsFromRequest(request);
+  const wantQuotes = request.nextUrl.searchParams.get("quotes") === "1";
+  const dhanCreds = wantQuotes
+    ? await loadDhanQuoteCredsFromRequest(request)
+    : null;
   const result = await withKiteCredsRetry(request, accountId, async (creds) => {
     const kite = new KiteConnect({ api_key: creds.apiKey });
     kite.setAccessToken(creds.accessToken);
     const positions = await kite.getPositions();
     const net = Array.isArray(positions?.net) ? positions.net : [];
-    await prefetchDhanQuotes(
-      dhanCreds,
-      net.map((p: { tradingsymbol?: string; exchange?: string }) => ({
-        symbol: String(p.tradingsymbol || ""),
-        exchange: String(p.exchange || "NSE"),
-      }))
-    );
-    const marked = await Promise.all(
-      net.map(async (p: Record<string, unknown>) => {
-        const quote = await fetchDhanQuote(
-          dhanCreds,
-          String(p.tradingsymbol || ""),
-          String(p.exchange || "NSE")
-        );
-        if (!quote?.ltp || quote.ltp <= 0) return p;
-        return {
-          ...p,
-          last_price: quote.ltp,
-          close_price: quote.close > 0 ? quote.close : p.close_price,
-        };
-      })
-    );
+
+    // Same rule as holdings: show Kite marks first, overlay Dhan on quotes=1.
+    if (wantQuotes && dhanCreds && net.length > 0) {
+      await prefetchDhanQuotes(
+        dhanCreds,
+        net.map((p: { tradingsymbol?: string; exchange?: string }) => ({
+          symbol: String(p.tradingsymbol || ""),
+          exchange: String(p.exchange || "NSE"),
+        }))
+      );
+    }
+
+    const marked = net.map((p: Record<string, unknown>) => {
+      if (!wantQuotes || !dhanCreds) return p;
+      const quote = peekDhanQuote(
+        String(p.tradingsymbol || ""),
+        String(p.exchange || "NSE")
+      );
+      if (!quote?.ltp || quote.ltp <= 0) return p;
+      return {
+        ...p,
+        last_price: quote.ltp,
+        close_price: quote.close > 0 ? quote.close : p.close_price,
+      };
+    });
     return { positions: { ...positions, net: marked } };
   });
 

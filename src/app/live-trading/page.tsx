@@ -77,7 +77,16 @@ import {
   inferLiveStrategyName,
   liveOrdersToPaperTrades,
 } from "@/lib/live-trading/live-order-record";
-import { liveOrderMatchesBroker } from "@/lib/live-trading/live-order-broker";
+import {
+  liveOrderBrokerIsTagged,
+  liveOrderMatchesBroker,
+} from "@/lib/live-trading/live-order-broker";
+import {
+  fetchSharedDhanBook,
+  invalidateSharedDhanBook,
+  readCachedDhanOrderIds,
+  writeCachedDhanOrderIds,
+} from "@/lib/live-trading/dhan-book-client";
 import {
   mergeBrokerDayBookWithHistory,
   normalizeBrokerOrderId,
@@ -239,6 +248,10 @@ function LiveTradingContent() {
   const [positions, setPositions] = useState<Position[]>([]);
   const [orders, setOrders] = useState<KiteOrder[]>([]);
   const [holdings, setHoldings] = useState<Holding[]>([]);
+  const [loadingBook, setLoadingBook] = useState(false);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+  const selectedAccountIdRef = useRef("");
+  const ordersLoadGen = useRef(0);
   const [currentTime, setCurrentTime] = useState("");
   const [marketOpen, setMarketOpen] = useState(false);
   const [marketStatus, setMarketStatus] = useState("");
@@ -295,6 +308,10 @@ function LiveTradingContent() {
     : selectedAccount?.broker?.toLowerCase() === "dhan"
       ? "Dhan"
       : "Zerodha";
+
+  useEffect(() => {
+    selectedAccountIdRef.current = selectedAccountId;
+  }, [selectedAccountId]);
 
   // Close account dropdown on outside click
   useEffect(() => {
@@ -376,8 +393,8 @@ function LiveTradingContent() {
   async function loadAccounts() {
     setLoadingAccounts(true);
     try {
-      const firestoreAccounts = await getZerodhaAccounts();
-      const [res, dhanRes] = await Promise.all([
+      const [firestoreAccounts, res, dhanRes] = await Promise.all([
+        getZerodhaAccounts(),
         zerodhaFetch(user, "/api/zerodha/accounts"),
         zerodhaFetch(user, "/api/dhan/status"),
       ]);
@@ -445,10 +462,8 @@ function LiveTradingContent() {
         accountIds.map(async (id) => {
           try {
             if (isDhanAccountId(id)) {
-              const res = await zerodhaFetch(user, "/api/dhan/book");
-              if (!res.ok) return null;
-              const data = await res.json();
-              if (!data.connected || !data.funds) return null;
+              const data = await fetchSharedDhanBook((url) => zerodhaFetch(user, url));
+              if (!data?.connected || !data.funds) return null;
               return {
                 id,
                 funds: {
@@ -510,14 +525,19 @@ function LiveTradingContent() {
   const fetchPositions = useCallback(async () => {
     if (!selectedAccountId) return;
     try {
-      const res = await zerodhaFetch(
-        user,
-        isDhanAccountId(selectedAccountId)
-          ? "/api/dhan/book"
-          : `/api/zerodha/positions?${apiQuery}`
-      );
-      if (!res.ok) return;
-      const data = await res.json();
+      let data: {
+        connected?: boolean;
+        positions?: { net?: unknown[] };
+      };
+      if (isDhanAccountId(selectedAccountId)) {
+        const book = await fetchSharedDhanBook((url) => zerodhaFetch(user, url));
+        if (!book) return;
+        data = book;
+      } else {
+        const res = await zerodhaFetch(user, `/api/zerodha/positions?${apiQuery}`);
+        if (!res.ok) return;
+        data = await res.json();
+      }
       if (isDhanAccountId(selectedAccountId) && data.connected === false) {
         setPositions([]);
         return;
@@ -539,19 +559,50 @@ function LiveTradingContent() {
         };
       });
       setPositions(mapped.filter((p) => p.qty !== 0));
+      if (!isDhanAccountId(selectedAccountId)) {
+        const accountAtStart = selectedAccountId;
+        void zerodhaFetch(user, `/api/zerodha/positions?${apiQuery}&quotes=1`)
+          .then(async (quoteRes) => {
+            if (!quoteRes.ok || selectedAccountIdRef.current !== accountAtStart) return;
+            const quoteData = await quoteRes.json();
+            const refreshed: Position[] = (quoteData.positions?.net || []).map((p: any) => {
+              const ltp = Number(p.last_price) || 0;
+              const close = Number(p.close_price) || 0;
+              return {
+                symbol: p.tradingsymbol,
+                exchange: String(p.exchange || "NSE").toUpperCase(),
+                qty: Number(p.quantity) || 0,
+                avgPrice: Number(p.average_price) || 0,
+                ltp,
+                pnl: Number(p.pnl) || 0,
+                product: p.product || "CNC",
+                dayChange: close > 0 ? ((ltp - close) / close) * 100 : 0,
+              };
+            });
+            if (selectedAccountIdRef.current === accountAtStart) {
+              setPositions(refreshed.filter((p) => p.qty !== 0));
+            }
+          })
+          .catch(() => undefined);
+      }
     } catch { /* ignore */ }
   }, [selectedAccountId, apiQuery, user]);
 
   const fetchOrders = useCallback(async () => {
     if (!selectedAccountId) return;
+    const loadGen = ++ordersLoadGen.current;
     try {
       const dhanSelected = isDhanAccountId(selectedAccountId);
       const selectedBroker = dhanSelected ? "dhan" : "zerodha";
-      const [res, liveFsRaw, strategies, dhanIdsRes] = await Promise.all([
-        zerodhaFetch(
-          user,
-          dhanSelected ? "/api/dhan/book" : `/api/zerodha/orders?${apiQuery}`
-        ),
+      const cachedIds = readCachedDhanOrderIds();
+      let zerodhaOrdersOk = true;
+      const [brokerBook, liveFsRaw, strategies, dhanDayBook] = await Promise.all([
+        dhanSelected
+          ? fetchSharedDhanBook((url) => zerodhaFetch(user, url))
+          : zerodhaFetch(user, `/api/zerodha/orders?${apiQuery}`).then(async (res) => {
+              zerodhaOrdersOk = res.ok;
+              return res.ok ? await res.json() : { orders: [] };
+            }),
         // Dedicated LIVE query — paper fills must not crowd out older live history.
         getFirestoreLiveOrders(2000).catch(() =>
           getFirestoreOrders(2000)
@@ -559,40 +610,35 @@ function LiveTradingContent() {
             .catch(() => [])
         ),
         getActiveStrategies().catch(() => []),
-        zerodhaFetch(user, "/api/dhan/order-ids").catch(() => null),
+        // Today's Dhan ids keep an untagged Dhan fill off the Zerodha list
+        // without waiting for the 90-day trade-history scan.
+        !dhanSelected && !cachedIds
+          ? fetchSharedDhanBook((url) => zerodhaFetch(user, url)).catch(() => null)
+          : Promise.resolve(null),
       ]);
+      if (loadGen !== ordersLoadGen.current) return;
       setStrategyNamesBySymbol(buildStrategyNamesBySymbol(strategies));
-      const data = res.ok ? await res.json() : { orders: [] };
+      const data = brokerBook || { orders: [] };
+      const brokerBookLoaded = dhanSelected
+        ? Boolean(brokerBook && brokerBook.connected !== false)
+        : zerodhaOrdersOk;
       if (dhanSelected && data.connected === false) {
         setOrders([]);
         return;
       }
-      const dhanOrderIds = new Set<string>();
-      if (dhanIdsRes?.ok) {
-        const dhanIdsBody = await dhanIdsRes.json().catch(() => ({ orderIds: [] }));
-        for (const id of dhanIdsBody.orderIds || []) {
-          const orderId = String(id || "").trim();
-          if (orderId) dhanOrderIds.add(orderId);
-        }
-      }
-      if (dhanSelected) {
-        for (const order of data.orders || []) {
-          const orderId = String(order.order_id || "").trim();
-          if (orderId) dhanOrderIds.add(orderId);
-        }
-      }
+      const publishOrders = (dhanOrderIds: Set<string>, idsReady: boolean) => {
       const liveFs = liveFsRaw
         .filter((o) => String(o.mode || "LIVE").toUpperCase() !== "PAPER")
-        .filter((o) =>
-          liveOrderMatchesBroker(
-            {
-              ...o,
-              orderId: normalizeBrokerOrderId(o.orderId, o.id) || o.orderId,
-            },
-            selectedBroker,
-            dhanOrderIds
-          )
-        );
+        .filter((o) => {
+          const hint = {
+            ...o,
+            orderId: normalizeBrokerOrderId(o.orderId, o.id) || o.orderId,
+          };
+          // Untagged history waits until Dhan order ids arrive, so a Dhan
+          // fill does not flash on the Zerodha list.
+          if (!idsReady && !liveOrderBrokerIsTagged(hint)) return false;
+          return liveOrderMatchesBroker(hint, selectedBroker, dhanOrderIds);
+        });
       const byOrderId = new Map(
         liveFs
           .map((o) => [normalizeBrokerOrderId(o.orderId, o.id), o] as const)
@@ -666,27 +712,61 @@ function LiveTradingContent() {
       const merged = mergeBrokerDayBookWithHistory({
         brokerOrders: kiteMapped,
         historyOrders: historyMapped,
-        brokerBookLoaded: res.ok && !(dhanSelected && data.connected === false),
+        brokerBookLoaded,
       }).sort((a, b) => {
         const tb = parseDateTimeMs(b.time);
         const ta = parseDateTimeMs(a.time);
         return tb - ta;
       });
       setOrders(merged);
+      };
+
+      const dhanOrderIds = new Set<string>(cachedIds || []);
+      const dayOrders = dhanSelected
+        ? data.orders || []
+        : dhanDayBook?.orders || [];
+      for (const order of dayOrders as Array<{ order_id?: string }>) {
+        const orderId = String(order.order_id || "").trim();
+        if (orderId) dhanOrderIds.add(orderId);
+      }
+      // Full Dhan history ids may still be loading. Tagged fills and today's
+      // broker book can show now; untagged history waits for that lookup.
+      publishOrders(dhanOrderIds, cachedIds != null);
+
+      void zerodhaFetch(user, "/api/dhan/order-ids")
+        .then(async (dhanIdsRes) => {
+          if (!dhanIdsRes?.ok || loadGen !== ordersLoadGen.current) return;
+          if (selectedAccountIdRef.current !== selectedAccountId) return;
+          const dhanIdsBody = await dhanIdsRes.json().catch(() => ({ orderIds: [] }));
+          const nextIds = new Set(dhanOrderIds);
+          const stored: string[] = [];
+          for (const id of dhanIdsBody.orderIds || []) {
+            const orderId = String(id || "").trim();
+            if (!orderId) continue;
+            nextIds.add(orderId);
+            stored.push(orderId);
+          }
+          if (stored.length > 0) writeCachedDhanOrderIds(stored);
+          if (loadGen !== ordersLoadGen.current) return;
+          publishOrders(nextIds, true);
+        })
+        .catch(() => undefined);
     } catch { /* ignore */ }
   }, [selectedAccountId, apiQuery, user]);
 
   const fetchHoldings = useCallback(async () => {
     if (!selectedAccountId) return;
     try {
-      const res = await zerodhaFetch(
-        user,
-        isDhanAccountId(selectedAccountId)
-          ? "/api/dhan/book"
-          : `/api/zerodha/holdings?${apiQuery}`
-      );
-      if (!res.ok) return;
-      const data = await res.json();
+      let data: { connected?: boolean; holdings?: unknown[] };
+      if (isDhanAccountId(selectedAccountId)) {
+        const book = await fetchSharedDhanBook((url) => zerodhaFetch(user, url));
+        if (!book) return;
+        data = book;
+      } else {
+        const res = await zerodhaFetch(user, `/api/zerodha/holdings?${apiQuery}`);
+        if (!res.ok) return;
+        data = await res.json();
+      }
       if (isDhanAccountId(selectedAccountId) && data.connected === false) {
         setHoldings([]);
         return;
@@ -716,6 +796,41 @@ function LiveTradingContent() {
         })
         .filter((h: Holding) => h.qty > 0);
       setHoldings(mapped);
+      if (!isDhanAccountId(selectedAccountId)) {
+        const accountAtStart = selectedAccountId;
+        void zerodhaFetch(user, `/api/zerodha/holdings?${apiQuery}&quotes=1`)
+          .then(async (quoteRes) => {
+            if (!quoteRes.ok || selectedAccountIdRef.current !== accountAtStart) return;
+            const quoteData = await quoteRes.json();
+            const refreshed: Holding[] = (quoteData.holdings || [])
+              .map((h: any) => {
+                const qty = Number(h.quantity) || 0;
+                const avgPrice = Number(h.average_price) || 0;
+                const ltp = Number(h.last_price) || 0;
+                const mark = ltp > 0 ? ltp : avgPrice;
+                const invested = qty * avgPrice;
+                const currentValue = qty * mark;
+                const pnl = currentValue - invested;
+                return {
+                  symbol: String(h.tradingsymbol || "").toUpperCase(),
+                  exchange: h.exchange || "NSE",
+                  qty,
+                  avgPrice,
+                  ltp: mark,
+                  pnl,
+                  invested,
+                  currentValue,
+                  pnlPercent: invested > 0 ? (pnl / invested) * 100 : 0,
+                  dayChange: Number(h.day_change_percentage) || 0,
+                } satisfies Holding;
+              })
+              .filter((h: Holding) => h.qty > 0);
+            if (selectedAccountIdRef.current === accountAtStart) {
+              setHoldings(refreshed);
+            }
+          })
+          .catch(() => undefined);
+      }
     } catch { /* ignore */ }
   }, [selectedAccountId, apiQuery, user]);
 
@@ -848,18 +963,29 @@ function LiveTradingContent() {
       setPositions([]);
       setOrders([]);
       setHoldings([]);
+      setLoadingBook(false);
+      setLoadingOrders(false);
       return;
     }
-    fetchPositions();
-    fetchOrders();
-    fetchHoldings();
+    let cancelled = false;
+    setLoadingBook(true);
+    setLoadingOrders(true);
+    void Promise.all([fetchPositions(), fetchHoldings()]).finally(() => {
+      if (!cancelled) setLoadingBook(false);
+    });
+    void fetchOrders().finally(() => {
+      if (!cancelled) setLoadingOrders(false);
+    });
 
     const interval = setInterval(() => {
       fetchPositions();
       fetchOrders();
       fetchHoldings();
     }, 30000);
-    return () => clearInterval(interval);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, [connected, selectedAccountId, fetchPositions, fetchOrders, fetchHoldings]);
 
   const netPnl = positions.reduce((sum, p) => sum + p.pnl, 0);
@@ -1129,6 +1255,7 @@ function LiveTradingContent() {
       setOrderPanelOpen(false);
 
       setTimeout(() => {
+        invalidateSharedDhanBook();
         fetchOrders();
         fetchPositions();
         fetchHoldings();
@@ -1220,7 +1347,11 @@ function LiveTradingContent() {
     } else {
       setErrorMessage(`Squared off ${successCount} position(s), ${failCount} failed.`);
     }
-    setTimeout(() => { fetchOrders(); fetchPositions(); }, 2000);
+    setTimeout(() => {
+      invalidateSharedDhanBook();
+      fetchOrders();
+      fetchPositions();
+    }, 2000);
   };
 
   const handleCancelOrder = async (order: KiteOrder) => {
@@ -1240,7 +1371,10 @@ function LiveTradingContent() {
         setErrorMessage(data.error || "Failed to cancel order.");
       } else {
         setStatusMessage(`Order ${order.orderId} cancelled successfully.`);
-        setTimeout(() => fetchOrders(), 1500);
+        setTimeout(() => {
+          invalidateSharedDhanBook();
+          fetchOrders();
+        }, 1500);
       }
     } catch {
       setErrorMessage("Network error cancelling order.");
@@ -1343,7 +1477,11 @@ function LiveTradingContent() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <StatCard
             label="Cash available"
-            primary={formatCurrency(selectedFunds?.available ?? 0)}
+            primary={
+              loadingFunds && !selectedFunds
+                ? "..."
+                : formatCurrency(selectedFunds?.available ?? 0)
+            }
             hint={
               connected
                 ? isDhanSelected
@@ -1357,7 +1495,11 @@ function LiveTradingContent() {
           />
           <StatCard
             label="Margin used"
-            primary={formatCurrency(selectedFunds?.used ?? 0)}
+            primary={
+              loadingFunds && !selectedFunds
+                ? "..."
+                : formatCurrency(selectedFunds?.used ?? 0)
+            }
             hint={`Holdings cost ${formatCurrency(holdingsTotals.invested)}`}
             icon={Wallet}
             colorClass="text-text-primary"
@@ -1365,7 +1507,11 @@ function LiveTradingContent() {
           />
           <StatCard
             label="Unrealized P&L"
-            primary={formatCurrency(holdingsTotals.pnl)}
+            primary={
+              loadingBook && holdings.length === 0
+                ? "..."
+                : formatCurrency(holdingsTotals.pnl)
+            }
             secondary={formatPercent(holdingsPnlPercent)}
             hint={`Day positions ${formatCurrency(netPnl)}`}
             icon={holdingsTotals.pnl >= 0 ? TrendingUp : TrendingDown}
@@ -1376,7 +1522,11 @@ function LiveTradingContent() {
           />
           <StatCard
             label="Realized P&L"
-            primary={formatCurrency(liveRealizedPnl)}
+            primary={
+              loadingOrders && orders.length === 0
+                ? "..."
+                : formatCurrency(liveRealizedPnl)
+            }
             hint="Closed LIVE fills (FIFO)"
             icon={liveRealizedPnl >= 0 ? TrendingUp : TrendingDown}
             colorClass={
@@ -2020,7 +2170,12 @@ function LiveTradingContent() {
                 {/* Positions Tab */}
                 {activeTab === "positions" && (
                   <div className="card">
-                    {positions.length === 0 ? (
+                    {loadingBook && positions.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center py-16 text-text-tertiary">
+                        <Loader2 className="h-8 w-8 mb-3 animate-spin" />
+                        <p className="text-sm">Loading positions...</p>
+                      </div>
+                    ) : positions.length === 0 ? (
                       <div className="flex flex-col items-center justify-center py-16 text-text-tertiary">
                         <Inbox className="h-10 w-10 mb-3 text-text-tertiary" />
                         <p className="text-sm">No open positions.</p>
@@ -2384,6 +2539,7 @@ function LiveTradingContent() {
                 {activeTab === "trades" && (
                   <LiveTradesPanel
                     trades={enrichedLiveTrades}
+                    loading={loadingOrders}
                     brokerLabel={isDhanSelected ? "Dhan" : "Zerodha"}
                     openOrders={orders}
                     cancellingOrderId={isCancellingOrder}
@@ -2444,7 +2600,12 @@ function LiveTradingContent() {
                         </div>
                       )}
                     </div>
-                    {holdings.length === 0 ? (
+                    {loadingBook && holdings.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center py-16 text-text-tertiary">
+                        <Loader2 className="h-8 w-8 mb-3 animate-spin" />
+                        <p className="text-sm">Loading holdings...</p>
+                      </div>
+                    ) : holdings.length === 0 ? (
                       <div className="flex flex-col items-center justify-center py-16 text-text-tertiary">
                         <Link2 className="h-10 w-10 mb-3 text-text-tertiary" />
                         <p className="text-sm">No holdings found.</p>

@@ -41,6 +41,16 @@ export function resolveLiveOrderBroker(
   return "zerodha";
 }
 
+/** True when the saved fill already names its broker, without a Dhan id lookup. */
+export function liveOrderBrokerIsTagged(order: LiveOrderBrokerHint): boolean {
+  const tagged = String(order.broker || "")
+    .trim()
+    .toLowerCase();
+  if (tagged === "dhan" || tagged === "zerodha") return true;
+  const blob = textBlob(order);
+  return /\bdhan\b/i.test(blob) || /\bzerodha\b|\bkite\b/i.test(blob);
+}
+
 export function liveOrderMatchesBroker(
   order: LiveOrderBrokerHint,
   broker: LiveOrderBroker,
