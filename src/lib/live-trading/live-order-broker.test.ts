@@ -37,6 +37,17 @@ describe("resolveLiveOrderBroker", () => {
     assert.equal(liveOrderMatchesBroker(fill, "dhan", dhanIds), true);
   });
 
+  it("matches a Dhan fill when only the saved live- id is present", () => {
+    const dhanIds = new Set(["112111182198"]);
+    const fill = {
+      id: "live-112111182198",
+      strategyName: "EMA Crossover",
+      reason: "BUY · 2 signals",
+    };
+    assert.equal(resolveLiveOrderBroker(fill, dhanIds), "dhan");
+    assert.equal(liveOrderMatchesBroker(fill, "zerodha", dhanIds), false);
+  });
+
   it("keeps untagged fills that are not Dhan on Zerodha", () => {
     const fill = {
       orderId: "250123000123456",

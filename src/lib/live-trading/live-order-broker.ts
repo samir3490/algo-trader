@@ -6,6 +6,7 @@ export interface LiveOrderBrokerHint {
   reason?: string;
   status?: string;
   orderId?: string;
+  id?: string;
 }
 
 function textBlob(order: LiveOrderBrokerHint): string {
@@ -30,8 +31,13 @@ export function resolveLiveOrderBroker(
   if (/\bdhan\b/i.test(blob)) return "dhan";
   if (/\bzerodha\b|\bkite\b/i.test(blob)) return "zerodha";
 
-  const orderId = String(order.orderId || "").trim();
+  const orderId = String(order.orderId || "")
+    .trim()
+    .replace(/^live-/i, "");
+  const docId = String(order.id || "").trim();
+  const fromDoc = /^live-/i.test(docId) ? docId.slice(5) : "";
   if (orderId && dhanOrderIds?.has(orderId)) return "dhan";
+  if (fromDoc && dhanOrderIds?.has(fromDoc)) return "dhan";
   return "zerodha";
 }
 

@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  dedupeLiveOrders,
+  mergeBrokerDayBookWithHistory,
+  normalizeBrokerOrderId,
+  type MergeableLiveOrder,
+} from "./merge-live-orders";
+
+const buy: MergeableLiveOrder = {
+  time: "2026-12-23T10:15:00+05:30",
+  symbol: "ADANIENT",
+  side: "BUY",
+  qty: 2,
+  price: 2400,
+  status: "COMPLETE",
+};
+
+describe("normalizeBrokerOrderId", () => {
+  it("strips a live- prefix from saved ids", () => {
+    assert.equal(normalizeBrokerOrderId("live-250123"), "250123");
+    assert.equal(normalizeBrokerOrderId("", "live-250123"), "250123");
+    assert.equal(normalizeBrokerOrderId("250123"), "250123");
+  });
+});
+
+describe("mergeBrokerDayBookWithHistory", () => {
+  it("keeps one Zerodha buy when history repeats the same broker order", () => {
+    const merged = mergeBrokerDayBookWithHistory({
+      brokerBookLoaded: true,
+      todayKey: "2026-12-23",
+      brokerOrders: [{ ...buy, orderId: "250123", fromHistory: false }],
+      historyOrders: [
+        { ...buy, orderId: "250123", id: "live-250123", fromHistory: true },
+        { ...buy, orderId: "live-250123", id: "copy-2", fromHistory: true },
+        { ...buy, id: "live-250123", fromHistory: true },
+      ],
+    });
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].orderId, "250123");
+    assert.equal(merged[0].fromHistory, false);
+  });
+
+  it("drops today's saved copies when the broker book already loaded", () => {
+    const merged = mergeBrokerDayBookWithHistory({
+      brokerBookLoaded: true,
+      todayKey: "2026-12-23",
+      brokerOrders: [{ ...buy, orderId: "kite-1" }],
+      historyOrders: [
+        {
+          ...buy,
+          orderId: "saved-without-match",
+          time: "2026-12-23T10:16:00+05:30",
+          fromHistory: true,
+        },
+      ],
+    });
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].orderId, "kite-1");
+  });
+
+  it("keeps a prior-day fill that is not on today's broker book", () => {
+    const merged = mergeBrokerDayBookWithHistory({
+      brokerBookLoaded: true,
+      todayKey: "2026-12-23",
+      brokerOrders: [{ ...buy, orderId: "kite-1" }],
+      historyOrders: [
+        {
+          ...buy,
+          orderId: "old-1",
+          time: "2026-12-22T11:00:00+05:30",
+          fromHistory: true,
+        },
+      ],
+    });
+    assert.equal(merged.length, 2);
+  });
+
+  it("does not collapse two real buys that have different broker order ids", () => {
+    const merged = dedupeLiveOrders([
+      { ...buy, orderId: "a1" },
+      { ...buy, orderId: "a2", time: "2026-12-23T11:40:00+05:30" },
+    ]);
+    assert.equal(merged.length, 2);
+  });
+});

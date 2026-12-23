@@ -58,8 +58,10 @@ export default function LiveTradesPanel({
   openOrders,
   cancellingOrderId,
   onCancelOrder,
+  brokerLabel = "Zerodha",
 }: {
   trades: LiveTradeRow[];
+  brokerLabel?: string;
   /** Open/pending live orders shown below filled history. */
   openOrders?: Array<{
     orderId: string;
@@ -188,9 +190,9 @@ export default function LiveTradesPanel({
               {" · "}
             </span>
           )}
-          Today from Zerodha · prior days from AlgoTrader live history
+          Today from {brokerLabel} · prior days from {brokerLabel} live history
           <span className="block mt-1 text-text-tertiary/90">
-            Fees estimated from Zerodha schedule (same columns as Paper).
+            Fees estimated from the {brokerLabel} schedule (same columns as Paper).
           </span>
         </div>
       </div>
@@ -346,7 +348,7 @@ export default function LiveTradesPanel({
               </p>
               {periodTotals.feesEstimated && (
                 <p className="text-[11px] text-text-tertiary">
-                  est. Zerodha schedule
+                  est. {brokerLabel} schedule
                 </p>
               )}
             </div>
@@ -359,7 +361,7 @@ export default function LiveTradesPanel({
           <Clock className="h-10 w-10 mb-3 text-text-tertiary" />
           <p className="text-sm">No live trades yet.</p>
           <p className="text-xs mt-1">
-            Today&apos;s Zerodha fills and saved live history will appear here.
+            Today&apos;s {brokerLabel} fills and saved {brokerLabel} history will appear here.
           </p>
         </div>
       ) : periodFilteredTrades.length === 0 ? (

@@ -6,6 +6,14 @@ import {
   liveOrdersToPaperTrades,
 } from "@/lib/live-trading/live-order-record";
 import { assumeIstIfNaive } from "@/lib/utils";
+import {
+  liveOrderMatchesBroker,
+  type LiveOrderBroker,
+} from "@/lib/live-trading/live-order-broker";
+import {
+  mergeBrokerDayBookWithHistory,
+  normalizeBrokerOrderId,
+} from "@/lib/live-trading/merge-live-orders";
 
 /** Kite IST timestamps often omit offset — pin +05:30. */
 function normalizeKiteTimestamp(raw: string): string {
@@ -46,7 +54,9 @@ export interface LiveFillsBundle {
 
 type RawLiveRow = {
   orderId?: string;
+  id?: string;
   time: string;
+  date?: string;
   symbol: string;
   exchange?: string;
   side: string;
@@ -58,6 +68,7 @@ type RawLiveRow = {
   product?: string;
   entryPrice?: number;
   netPnl?: number;
+  fromHistory?: boolean;
 };
 
 function netPositions(raw: unknown): any[] {
@@ -89,39 +100,109 @@ async function authHeaders(
   return {};
 }
 
+function historyForBroker(
+  orders: OrderRecord[],
+  broker: LiveOrderBroker,
+  dhanOrderIds: ReadonlySet<string>
+): OrderRecord[] {
+  return orders.filter((order) =>
+    liveOrderMatchesBroker(
+      {
+        ...order,
+        orderId: normalizeBrokerOrderId(order.orderId, order.id) || order.orderId,
+      },
+      broker,
+      dhanOrderIds
+    )
+  );
+}
+
+function strategyMap(orders: OrderRecord[]): Map<string, string> {
+  const strategyBySymbol = new Map<string, string>();
+  for (const order of [...orders].sort((a, b) =>
+    String(b.time || b.date || "").localeCompare(String(a.time || a.date || ""))
+  )) {
+    const sym = String(order.symbol || "").toUpperCase();
+    const name = inferLiveStrategyName(order.strategyName, order.reason);
+    if (sym && name && name !== "Manual" && !strategyBySymbol.has(sym)) {
+      strategyBySymbol.set(sym, name);
+    }
+  }
+  return strategyBySymbol;
+}
+
+function orderIndex(orders: OrderRecord[]): Map<string, OrderRecord> {
+  return new Map(
+    orders
+      .map((order) => [normalizeBrokerOrderId(order.orderId, order.id), order] as const)
+      .filter(([orderId]) => Boolean(orderId))
+  );
+}
+
+function mapHistoryRows(orders: OrderRecord[]): RawLiveRow[] {
+  return orders.map((order) => ({
+    orderId: normalizeBrokerOrderId(order.orderId, order.id),
+    id: order.id,
+    time: normalizeKiteTimestamp(order.time || order.date || ""),
+    date: order.date,
+    symbol: order.symbol,
+    exchange: order.exchange || "NSE",
+    side: order.side,
+    qty: order.qty,
+    price: order.price,
+    status: order.status || "COMPLETE",
+    strategyName: inferLiveStrategyName(order.strategyName, order.reason),
+    reason: order.reason,
+    product: order.product || "CNC",
+    entryPrice: typeof order.entryPrice === "number" ? order.entryPrice : undefined,
+    netPnl: typeof order.netPnl === "number" ? order.netPnl : undefined,
+    fromHistory: true,
+  }));
+}
+
 /**
  * Load LIVE fills the same way Live Trading does:
- * today's Kite day-book + Firestore LIVE history, merged by order id.
+ * each broker's day book plus that broker's saved history, without mixing them.
  */
 export async function loadLiveFillsClient(
   maxFirestore = 1000,
   options?: { getIdToken?: () => Promise<string | null> }
 ): Promise<LiveFillsBundle> {
   const headers = await authHeaders(options?.getIdToken);
-  const [liveFsRaw, accountsRes] = await Promise.all([
+  const [liveFsRaw, accountsRes, dhanIdsRes, dhanBookRes] = await Promise.all([
     getLiveOrders(maxFirestore).catch(async () => {
       const all = await getOrders(maxFirestore).catch(() => [] as OrderRecord[]);
       return all.filter(isLiveOrderRecord);
     }),
     fetch("/api/zerodha/accounts", { headers }).catch(() => null),
+    fetch("/api/dhan/order-ids", { headers }).catch(() => null),
+    fetch("/api/dhan/book", { headers }).catch(() => null),
   ]);
 
   const liveFs = liveFsRaw.filter(isLiveOrderRecord);
-  const byOrderId = new Map(
-    liveFs
-      .filter((o) => o.orderId)
-      .map((o) => [String(o.orderId), o] as const)
-  );
-  const strategyBySymbol = new Map<string, string>();
-  for (const o of [...liveFs].sort((a, b) =>
-    String(b.time || b.date || "").localeCompare(String(a.time || a.date || ""))
-  )) {
-    const sym = String(o.symbol || "").toUpperCase();
-    const name = inferLiveStrategyName(o.strategyName, o.reason);
-    if (sym && name && name !== "Manual" && !strategyBySymbol.has(sym)) {
-      strategyBySymbol.set(sym, name);
+  const dhanOrderIds = new Set<string>();
+  if (dhanIdsRes?.ok) {
+    const dhanIdsBody = await dhanIdsRes.json().catch(() => ({ orderIds: [] }));
+    for (const id of dhanIdsBody.orderIds || []) {
+      const orderId = String(id || "").trim();
+      if (orderId) dhanOrderIds.add(orderId);
     }
   }
+  const dhanBook = dhanBookRes?.ok
+    ? await dhanBookRes.json().catch(() => ({ connected: false, orders: [] }))
+    : { connected: false, orders: [] };
+  const dhanBookLoaded = Boolean(dhanBookRes?.ok && dhanBook.connected);
+  for (const order of dhanBook.orders || []) {
+    const orderId = String(order.order_id || "").trim();
+    if (orderId) dhanOrderIds.add(orderId);
+  }
+
+  const zerodhaHistory = historyForBroker(liveFs, "zerodha", dhanOrderIds);
+  const dhanHistory = historyForBroker(liveFs, "dhan", dhanOrderIds);
+  const zerodhaByOrderId = orderIndex(zerodhaHistory);
+  const dhanByOrderId = orderIndex(dhanHistory);
+  const zerodhaStrategyBySymbol = strategyMap(zerodhaHistory);
+  const dhanStrategyBySymbol = strategyMap(dhanHistory);
 
   const accountsJson = accountsRes
     ? await accountsRes.json().catch(() => ({}))
@@ -134,6 +215,8 @@ export async function loadLiveFillsClient(
   ).filter((a) => a.kiteUserId && a.connected !== false);
 
   const kiteRows: RawLiveRow[] = [];
+  const dhanRows: RawLiveRow[] = [];
+  let zerodhaBookLoaded = false;
   let available = 0;
   let dayPnl = 0;
   let holdingsPnl = 0;
@@ -155,10 +238,11 @@ export async function loadLiveFillsClient(
         ]);
 
       if (ordersRes?.ok) {
+        zerodhaBookLoaded = true;
         const data = await ordersRes.json().catch(() => ({}));
         for (const o of data.orders || []) {
-          const orderId = String(o.order_id || "");
-          const fs = orderId ? byOrderId.get(orderId) : undefined;
+          const orderId = normalizeBrokerOrderId(String(o.order_id || ""));
+          const fs = orderId ? zerodhaByOrderId.get(orderId) : undefined;
           const tag = String(o.tag || "").trim();
           const symbol = String(o.tradingsymbol || "").toUpperCase();
           const kitePx = Number(o.average_price || o.price) || 0;
@@ -177,7 +261,7 @@ export async function loadLiveFillsClient(
             strategyName: inferLiveStrategyName(
               fs?.strategyName ||
                 (tag && tag.toLowerCase() !== "manual" ? tag : undefined) ||
-                strategyBySymbol.get(symbol),
+                zerodhaStrategyBySymbol.get(symbol),
               fs?.reason
             ),
             reason: fs?.reason,
@@ -185,6 +269,7 @@ export async function loadLiveFillsClient(
             entryPrice:
               typeof fs?.entryPrice === "number" ? fs.entryPrice : undefined,
             netPnl: typeof fs?.netPnl === "number" ? fs.netPnl : undefined,
+            fromHistory: false,
           });
         }
       }
@@ -215,32 +300,56 @@ export async function loadLiveFillsClient(
     })
   );
 
-  const kiteIds = new Set(kiteRows.map((o) => o.orderId).filter(Boolean));
-  const historyRows: RawLiveRow[] = liveFs
-    .filter((o) => !o.orderId || !kiteIds.has(String(o.orderId)))
-    .map((o) => ({
-      orderId: o.orderId || o.id,
-      time: normalizeKiteTimestamp(o.time || o.date || ""),
-      symbol: o.symbol,
-      exchange: o.exchange || "NSE",
-      side: o.side,
-      qty: o.qty,
-      price: o.price,
-      status: o.status || "COMPLETE",
-      strategyName: inferLiveStrategyName(o.strategyName, o.reason),
-      reason: o.reason,
-      product: o.product || "CNC",
-      entryPrice: typeof o.entryPrice === "number" ? o.entryPrice : undefined,
-      netPnl: typeof o.netPnl === "number" ? o.netPnl : undefined,
-    }));
+  if (dhanBookLoaded) {
+    for (const o of dhanBook.orders || []) {
+      const orderId = normalizeBrokerOrderId(String(o.order_id || ""));
+      const fs = orderId ? dhanByOrderId.get(orderId) : undefined;
+      const symbol = String(o.tradingsymbol || "").toUpperCase();
+      const dhanPx = Number(o.average_price || o.price) || 0;
+      const fsPx = Number(fs?.price) || 0;
+      dhanRows.push({
+        orderId,
+        time: normalizeKiteTimestamp(
+          String(o.order_timestamp || o.exchange_timestamp || "")
+        ),
+        symbol,
+        exchange: o.exchange || fs?.exchange || "NSE",
+        side: o.transaction_type,
+        qty: Number(o.filled_quantity || o.quantity) || 0,
+        price: dhanPx > 0 ? dhanPx : fsPx,
+        status: o.status,
+        strategyName: inferLiveStrategyName(
+          fs?.strategyName || dhanStrategyBySymbol.get(symbol),
+          fs?.reason
+        ),
+        reason: fs?.reason,
+        product: o.product || fs?.product || "CNC",
+        entryPrice:
+          typeof fs?.entryPrice === "number" ? fs.entryPrice : undefined,
+        netPnl: typeof fs?.netPnl === "number" ? fs.netPnl : undefined,
+        fromHistory: false,
+      });
+    }
+  }
 
-  const merged = [...kiteRows, ...historyRows];
+  const merged = [
+    ...mergeBrokerDayBookWithHistory({
+      brokerOrders: kiteRows,
+      historyOrders: mapHistoryRows(zerodhaHistory),
+      brokerBookLoaded: zerodhaBookLoaded,
+    }),
+    ...mergeBrokerDayBookWithHistory({
+      brokerOrders: dhanRows,
+      historyOrders: mapHistoryRows(dhanHistory),
+      brokerBookLoaded: dhanBookLoaded,
+    }),
+  ];
   const trades = attachFifoNetPnl(liveOrdersToPaperTrades(merged));
 
   return {
     trades,
     firestoreLiveCount: liveFs.length,
-    kiteOrderCount: kiteRows.length,
+    kiteOrderCount: kiteRows.length + dhanRows.length,
     broker: {
       connected: accountIds.length > 0,
       accountIds,

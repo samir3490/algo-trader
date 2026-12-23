@@ -78,6 +78,10 @@ import {
   liveOrdersToPaperTrades,
 } from "@/lib/live-trading/live-order-record";
 import { liveOrderMatchesBroker } from "@/lib/live-trading/live-order-broker";
+import {
+  mergeBrokerDayBookWithHistory,
+  normalizeBrokerOrderId,
+} from "@/lib/live-trading/merge-live-orders";
 import { attachFifoNetPnl } from "@/lib/portfolio/trade-period";
 import {
   enrichTradesWithStrategy,
@@ -579,11 +583,20 @@ function LiveTradingContent() {
       }
       const liveFs = liveFsRaw
         .filter((o) => String(o.mode || "LIVE").toUpperCase() !== "PAPER")
-        .filter((o) => liveOrderMatchesBroker(o, selectedBroker, dhanOrderIds));
+        .filter((o) =>
+          liveOrderMatchesBroker(
+            {
+              ...o,
+              orderId: normalizeBrokerOrderId(o.orderId, o.id) || o.orderId,
+            },
+            selectedBroker,
+            dhanOrderIds
+          )
+        );
       const byOrderId = new Map(
         liveFs
-          .filter((o) => o.orderId)
-          .map((o) => [String(o.orderId), o] as const)
+          .map((o) => [normalizeBrokerOrderId(o.orderId, o.id), o] as const)
+          .filter(([orderId]) => Boolean(orderId))
       );
       // Latest known strategy per symbol from saved LIVE history (orderId may not match Kite).
       const strategyBySymbol = new Map<string, string>();
@@ -597,7 +610,7 @@ function LiveTradingContent() {
         }
       }
       const kiteMapped: KiteOrder[] = (data.orders || []).map((o: any) => {
-        const orderId = String(o.order_id || "");
+        const orderId = normalizeBrokerOrderId(String(o.order_id || ""));
         const fs = orderId ? byOrderId.get(orderId) : undefined;
         const tag = String(o.tag || "").trim();
         const symbol = String(o.tradingsymbol || "").toUpperCase();
@@ -631,31 +644,30 @@ function LiveTradingContent() {
           fromHistory: false,
         };
       });
-      const kiteIds = new Set(
-        kiteMapped.map((o) => o.orderId).filter(Boolean)
-      );
-      // Zerodha day book is today-only — keep prior LIVE fills from our history.
-      const historyMapped: KiteOrder[] = liveFs
-        .filter((o) => !o.orderId || !kiteIds.has(o.orderId))
-        .map((o) => ({
-          orderId: o.orderId || o.id || "",
-          time: normalizeKiteTimestamp(o.time || o.date || ""),
-          symbol: o.symbol,
-          exchange: o.exchange || "NSE",
-          type: o.orderType || "MARKET",
-          side: o.side,
-          qty: o.qty,
-          price: o.price,
-          status: o.status || "COMPLETE",
-          product: o.product || "CNC",
-          strategyName: inferLiveStrategyName(o.strategyName, o.reason),
-          reason: o.reason,
-          entryPrice:
-            typeof o.entryPrice === "number" ? o.entryPrice : undefined,
-          netPnl: typeof o.netPnl === "number" ? o.netPnl : undefined,
-          fromHistory: true,
-        }));
-      const merged = [...kiteMapped, ...historyMapped].sort((a, b) => {
+      // Day book is today-only. Prior fills come from saved history for this broker.
+      const historyMapped: KiteOrder[] = liveFs.map((o) => ({
+        orderId: normalizeBrokerOrderId(o.orderId, o.id),
+        time: normalizeKiteTimestamp(o.time || o.date || ""),
+        symbol: o.symbol,
+        exchange: o.exchange || "NSE",
+        type: o.orderType || "MARKET",
+        side: o.side,
+        qty: o.qty,
+        price: o.price,
+        status: o.status || "COMPLETE",
+        product: o.product || "CNC",
+        strategyName: inferLiveStrategyName(o.strategyName, o.reason),
+        reason: o.reason,
+        entryPrice:
+          typeof o.entryPrice === "number" ? o.entryPrice : undefined,
+        netPnl: typeof o.netPnl === "number" ? o.netPnl : undefined,
+        fromHistory: true,
+      }));
+      const merged = mergeBrokerDayBookWithHistory({
+        brokerOrders: kiteMapped,
+        historyOrders: historyMapped,
+        brokerBookLoaded: res.ok && !(dhanSelected && data.connected === false),
+      }).sort((a, b) => {
         const tb = parseDateTimeMs(b.time);
         const ta = parseDateTimeMs(a.time);
         return tb - ta;
@@ -2372,6 +2384,7 @@ function LiveTradingContent() {
                 {activeTab === "trades" && (
                   <LiveTradesPanel
                     trades={enrichedLiveTrades}
+                    brokerLabel={isDhanSelected ? "Dhan" : "Zerodha"}
                     openOrders={orders}
                     cancellingOrderId={isCancellingOrder}
                     onCancelOrder={(order) => {

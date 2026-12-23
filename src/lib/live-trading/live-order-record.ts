@@ -133,7 +133,7 @@ export function liveOrdersToPaperTrades(
     const priceNum = Number(o.price) || 0;
     const filledLike =
       !status ||
-      /COMPLETE|EXECUTED|FILLED/.test(status) ||
+      /COMPLETE|EXECUTED|FILLED|TRADED/.test(status) ||
       (qtyNum > 0 &&
         priceNum > 0 &&
         !/REJECT|CANCEL|OPEN|PENDING|TRIGGER/.test(status));
@@ -144,7 +144,7 @@ export function liveOrdersToPaperTrades(
     // Keep COMPLETE history rows even when avg price was saved as 0 (pre-fill).
     const price = priceNum;
     if (qty <= 0) continue;
-    if (price <= 0 && !/COMPLETE|EXECUTED|FILLED/.test(status)) continue;
+    if (price <= 0 && !/COMPLETE|EXECUTED|FILLED|TRADED/.test(status)) continue;
     const symbol = (o.symbol || "").trim().toUpperCase();
     if (!symbol) continue;
     const ms = Date.parse(o.time || "");
