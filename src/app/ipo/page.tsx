@@ -182,7 +182,7 @@ function pnlClass(pct?: number | null): string {
 }
 
 const selectClass =
-  "rounded-lg border border-border bg-bg-secondary px-2.5 py-2 text-sm text-text-primary outline-none focus:border-accent";
+  "rounded-md border border-border bg-bg-secondary px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent";
 
 export default function IpoPage() {
   const { user } = useAuth();
@@ -330,26 +330,39 @@ export default function IpoPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <Building2 className="h-6 w-6 text-accent" />
-            <h1 className="text-2xl font-bold text-text-primary">
-              IPO &amp; Private Markets
-            </h1>
-          </div>
-          <p className="mt-1 max-w-2xl text-sm text-text-secondary">
-            Research-only opportunity analysis. Missing fields show as unavailable
-            — nothing is invented. No apply or trade from this page.
-          </p>
-          <p className="mt-1 text-xs text-text-tertiary">
-            {fetchedAt
-              ? `Updated ${formatDateTimeCompactIST(fetchedAt)} IST`
-              : ""}
-            {sources.length ? ` · ${sources.join(", ")}` : ""}
-          </p>
+    <div className="space-y-2 p-3 sm:p-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Building2 className="h-5 w-5 shrink-0 text-accent" />
+          <h1 className="text-lg font-bold text-text-primary sm:text-xl">
+            IPO &amp; Private Markets
+          </h1>
         </div>
+        <p className="text-xs text-text-tertiary">
+          {fetchedAt ? `Updated ${formatDateTimeCompactIST(fetchedAt)} IST` : ""}
+          {sources.length ? ` · ${sources.join(", ")}` : ""}
+        </p>
+        {paperSummary.count > 0 && (
+          <div className="flex flex-wrap items-center gap-x-2 text-xs text-text-secondary">
+            <span className="font-medium text-text-primary">
+              Paper {paperSummary.count} lot
+              {paperSummary.count === 1 ? "" : "s"}
+            </span>
+            <span>Invested {fmtMoney(paperSummary.invested)}</span>
+            <span>Mark {fmtMoney(paperSummary.current)}</span>
+            <span className={pnlClass(paperSummary.pnlPct)}>
+              {fmtPnl(paperSummary.pnlPct)}
+            </span>
+            <button
+              type="button"
+              disabled={!!sellingId}
+              onClick={() => void clearAllPaper()}
+              className="rounded-md border border-border px-2 py-1 text-xs font-medium text-text-secondary hover:bg-bg-hover disabled:opacity-50"
+            >
+              {sellingId === "__all__" ? "Clearing…" : "Clear all"}
+            </button>
+          </div>
+        )}
         <button
           type="button"
           onClick={async () => {
@@ -362,80 +375,46 @@ export default function IpoPage() {
             }
             await load();
           }}
-          className="inline-flex items-center gap-2 self-start rounded-lg border border-border bg-bg-secondary px-4 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-bg-tertiary hover:text-text-primary disabled:opacity-50"
+          className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-border bg-bg-secondary px-2.5 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-tertiary hover:text-text-primary disabled:opacity-50"
         >
           {refreshing ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <RefreshCw className="h-4 w-4" />
+            <RefreshCw className="h-3.5 w-3.5" />
           )}
           Refresh
         </button>
       </div>
 
-      <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-        <p className="font-medium">Paper Buy is tracking only — not a real order</p>
-        <p className="mt-0.5 text-amber-900/90">
-          IPO paper buy = 1 lot at issue price. Unlisted = 1 share at UnlistedZone
-          LTP. Use Invested / % P&amp;L later to check if your score signals were
-          useful. This tab never applies to an IPO or places a broker trade.
-        </p>
-      </div>
+      <p className="text-xs text-text-tertiary">
+        Research only. Paper buy tracks 1 IPO lot at issue price, or 1 unlisted
+        share at UnlistedZone LTP. This page does not apply or place a broker
+        order.
+      </p>
 
       {buyMsg && (
-        <div className="rounded-xl border border-border bg-bg-secondary px-4 py-3 text-sm text-text-secondary">
+        <div className="rounded-lg border border-border bg-bg-secondary px-3 py-2 text-xs text-text-secondary">
           {buyMsg}
         </div>
       )}
 
-      {paperSummary.count > 0 && (
-        <div className="flex flex-col gap-2 rounded-xl border border-border bg-bg-secondary px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="text-sm text-text-secondary">
-            <span className="font-medium text-text-primary">
-              Paper book · {paperSummary.count} lot
-              {paperSummary.count === 1 ? "" : "s"}
-            </span>
-            <span className="mx-2 text-text-tertiary">·</span>
-            Invested {fmtMoney(paperSummary.invested)}
-            <span className="mx-2 text-text-tertiary">·</span>
-            Mark {fmtMoney(paperSummary.current)}
-            <span className="mx-2 text-text-tertiary">·</span>
-            <span className={pnlClass(paperSummary.pnlPct)}>
-              {fmtPnl(paperSummary.pnlPct)}
-            </span>
-          </div>
-          <button
-            type="button"
-            disabled={!!sellingId}
-            onClick={() => void clearAllPaper()}
-            className="self-start rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-text-secondary hover:bg-bg-hover disabled:opacity-50"
-          >
-            {sellingId === "__all__" ? "Clearing…" : "Clear all paper"}
-          </button>
-        </div>
-      )}
-
       {errors.length > 0 && (
-        <div className="rounded-xl border border-border bg-bg-secondary px-4 py-3 text-sm text-text-secondary">
-          <p className="font-medium text-text-primary">Partial data</p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5">
-            {errors.map((e) => (
-              <li key={e}>{e}</li>
-            ))}
-          </ul>
-        </div>
+        <p className="text-xs text-text-secondary">
+          <span className="font-medium text-text-primary">Partial data: </span>
+          {errors.join(" · ")}
+        </p>
       )}
 
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="flex w-full gap-1 overflow-x-auto rounded-xl border border-border bg-bg-secondary p-1 sm:w-fit">
+      <div className="sticky top-0 z-20 -mx-3 space-y-2 border-b border-border bg-bg-primary/95 px-3 py-2 backdrop-blur-md sm:-mx-4 sm:px-4">
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+          <div className="flex w-full gap-1 overflow-x-auto rounded-lg border border-border bg-bg-secondary p-0.5 lg:w-fit">
             {FILTERS.map((f) => (
               <button
                 key={f.key}
                 type="button"
                 onClick={() => setFilter(f.key)}
                 className={cn(
-                  "rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors",
+                  "rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors",
                   filter === f.key
                     ? "bg-accent text-white shadow-sm"
                     : "text-text-secondary hover:bg-bg-hover hover:text-text-primary"
@@ -445,18 +424,18 @@ export default function IpoPage() {
               </button>
             ))}
           </div>
-          <div className="relative flex-1 sm:max-w-xs">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-tertiary" />
+          <div className="relative min-w-[10rem] flex-1 lg:max-w-xs">
+            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-tertiary" />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search…"
-              className="w-full rounded-lg border border-border bg-bg-secondary py-2 pl-10 pr-3 text-sm text-text-primary placeholder-text-tertiary outline-none focus:border-accent"
+              className="w-full rounded-md border border-border bg-bg-secondary py-1.5 pl-8 pr-2 text-xs text-text-primary placeholder-text-tertiary outline-none focus:border-accent"
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <select
             className={selectClass}
             value={strength}
@@ -519,7 +498,7 @@ export default function IpoPage() {
               </option>
             ))}
           </select>
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-bg-secondary px-3 py-2 text-sm text-text-secondary">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-bg-secondary px-2 py-1.5 text-xs text-text-secondary">
             <input
               type="checkbox"
               checked={redFlagsOnly}
@@ -724,19 +703,19 @@ export default function IpoPage() {
             ))}
           </div>
 
-          <div className="hidden overflow-hidden rounded-xl border border-border bg-bg-secondary md:block">
+          <div className="hidden overflow-hidden rounded-lg border border-border bg-bg-secondary md:block">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-border bg-bg-tertiary/60 text-xs font-medium uppercase tracking-wide text-text-tertiary">
                 <tr>
-                  <th className="px-4 py-3">Company</th>
-                  <th className="px-3 py-3">Score</th>
-                  <th className="px-3 py-3">Price</th>
-                  <th className="px-3 py-3">Lot / size</th>
-                  <th className="px-3 py-3">GMP</th>
-                  <th className="px-3 py-3">Invested</th>
-                  <th className="px-3 py-3">% P&amp;L</th>
-                  <th className="px-3 py-3">Buy</th>
-                  <th className="px-4 py-3">Why</th>
+                  <th className="px-3 py-2">Company</th>
+                  <th className="px-2 py-2">Score</th>
+                  <th className="px-2 py-2">Price</th>
+                  <th className="px-2 py-2">Lot / size</th>
+                  <th className="px-2 py-2">GMP</th>
+                  <th className="px-2 py-2">Invested</th>
+                  <th className="px-2 py-2">% P&amp;L</th>
+                  <th className="px-2 py-2">Buy</th>
+                  <th className="px-3 py-2">Why</th>
                 </tr>
               </thead>
               <tbody>
@@ -745,7 +724,7 @@ export default function IpoPage() {
                     key={row.id}
                     className="border-b border-border last:border-0 hover:bg-bg-hover/50"
                   >
-                    <td className="px-4 py-3 align-top">
+                    <td className="px-3 py-2 align-top">
                       <div className="min-w-0">
                         <a
                           href={row.sourceUrl}
@@ -788,7 +767,7 @@ export default function IpoPage() {
                         )}
                       </div>
                     </td>
-                    <td className="px-3 py-3 align-top">
+                    <td className="px-2 py-2 align-top">
                       <span
                         className={cn(
                           "inline-block rounded-md px-2 py-0.5 text-xs font-semibold",
@@ -804,7 +783,7 @@ export default function IpoPage() {
                           : ""}
                       </p>
                     </td>
-                    <td className="px-3 py-3 align-top font-medium text-text-primary">
+                    <td className="px-2 py-2 align-top font-medium text-text-primary">
                       {fmtDisplayPrice(row)}
                       {row.kind === "ipo" &&
                       row.priceHigh != null &&
@@ -816,13 +795,13 @@ export default function IpoPage() {
                         </p>
                       ) : null}
                     </td>
-                    <td className="px-3 py-3 align-top text-xs text-text-secondary">
+                    <td className="px-2 py-2 align-top text-xs text-text-secondary">
                       {fmtLotIssue(row)}
                     </td>
-                    <td className="px-3 py-3 align-top font-medium text-text-primary">
+                    <td className="px-2 py-2 align-top font-medium text-text-primary">
                       {fmtGmp(row)}
                     </td>
-                    <td className="px-3 py-3 align-top text-text-primary">
+                    <td className="px-2 py-2 align-top text-text-primary">
                       {row.paper ? (
                         <div>
                           <p className="font-medium">
@@ -838,7 +817,7 @@ export default function IpoPage() {
                     </td>
                     <td
                       className={cn(
-                        "px-3 py-3 align-top",
+                        "px-2 py-2 align-top",
                         pnlClass(row.paper?.pnlPct)
                       )}
                     >
@@ -856,7 +835,7 @@ export default function IpoPage() {
                         "—"
                       )}
                     </td>
-                    <td className="px-3 py-3 align-top">
+                    <td className="px-2 py-2 align-top">
                       <div className="flex flex-col gap-1">
                         <button
                           type="button"
@@ -884,7 +863,7 @@ export default function IpoPage() {
                         ) : null}
                       </div>
                     </td>
-                    <td className="max-w-xs px-4 py-3 align-top leading-relaxed text-text-secondary">
+                    <td className="px-3 py-2 align-top leading-snug text-text-secondary">
                       <p>{row.strength.reasons.slice(0, 3).join(" · ")}</p>
                       <p className="mt-1 text-[11px] text-text-tertiary">
                         {row.sourceName}
