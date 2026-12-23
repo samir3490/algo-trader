@@ -15,20 +15,17 @@ import {
   ScrollText,
   CheckCircle2,
 } from "lucide-react";
-import { cn, formatCurrency, formatPercent } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import {
   getActiveStrategies as getFirestoreStrategies,
   getStrategyRunnerMeta,
-  getPaperTradingState,
-  getSettings,
   saveActiveStrategies as saveFirestoreStrategies,
   type ActiveStrategy as FirestoreStrategy,
   type StrategyRunnerMeta,
 } from "@/lib/firebase";
 import {
   STRATEGY_DEFINITIONS,
-  TIMEFRAMES,
   getDefaultParams,
   getStrategyDef,
   inferStrategyType,
@@ -39,9 +36,6 @@ import AuditLogsPanel from "@/components/audit-logs-panel";
 import TradeAuditPanel from "@/components/trade-audit-panel";
 import LastScanPanel from "@/components/last-scan-panel";
 import { formatScanAuditMessage } from "@/lib/strategies/scan-diagnostics";
-import { computePnlBreakdown } from "@/lib/portfolio/compute-portfolio";
-import { normalizePaperTrades } from "@/lib/paper-trades/normalize";
-import { resolvePaperStartingBalance } from "@/lib/paper-trading/balance";
 import StrategiesSectionNav, {
   strategiesSectionFromParam,
   type StrategiesSection,
@@ -330,7 +324,6 @@ function StrategiesPageContent() {
   const [mounted, setMounted] = useState(false);
   const hydratingRef = useRef(true);
   const [pageSection, setPageSection] = useState<StrategiesSection>("configure");
-  const [categoryFilter, setCategoryFilter] = useState<"all" | "basic" | "advanced">("all");
   const [activeStrategies, setActiveStrategies] = useState<ActiveStrategy[]>([]);
 
   const setSection = useCallback(
@@ -385,8 +378,6 @@ function StrategiesPageContent() {
     return init as Record<StrategyType, typeof init[string]>;
   });
 
-  const [nseSymbols, setNseSymbols] = useState<string[]>([]);
-  const [shareQuery, setShareQuery] = useState("");
   const [lastRunnerAt, setLastRunnerAt] = useState<string | null>(null);
   const [lastCronAt, setLastCronAt] = useState<string | null>(null);
   const [lastScanSummary, setLastScanSummary] = useState<
@@ -394,9 +385,6 @@ function StrategiesPageContent() {
   >(null);
   const [scanFeedback, setScanFeedback] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
-  const [selectedStrategy, setSelectedStrategy] = useState<StrategyType>("sma");
-  const [paperTotalPnl, setPaperTotalPnl] = useState<number | null>(null);
-
   // Load persisted strategies on mount (avoid persisting empty state before hydration)
   useEffect(() => {
     let cancelled = false;
@@ -465,21 +453,6 @@ function StrategiesPageContent() {
     if (!mounted || hydratingRef.current) return;
     persistStrategies(activeStrategies);
   }, [activeStrategies, mounted]);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/market/nse-eq")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { symbols?: string[] } | null) => {
-        if (!cancelled && Array.isArray(data?.symbols)) setNseSymbols(data.symbols);
-      })
-      .catch(() => {
-        /* share list falls back to the preset label */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   function parseSymbols(input: string): string[] {
     return input
@@ -563,52 +536,7 @@ function StrategiesPageContent() {
     setActiveStrategies((prev) => prev.filter((s) => s.id !== id));
   }, []);
 
-  const applyPreset = (cardId: StrategyType, preset: string) => {
-    let symbols = "";
-    if (preset === "nifty50") symbols = NIFTY50_SYMBOLS.join(", ");
-    else if (preset === "banknifty") symbols = BANK_NIFTY_SYMBOLS.join(", ");
-    else if (preset === "top100") symbols = TOP100_SYMBOLS.join(", ");
-    else if (preset === "nse") symbols = "NSE EQ";
-    setShareQuery("");
-    setCardState((prev) => ({
-      ...prev,
-      [cardId]: {
-        ...prev[cardId],
-        symbols,
-        timeframe: preset === "nse" ? "Day" : prev[cardId].timeframe,
-      },
-    }));
-  };
-
-  // Performance stats
-  const totalPnl = paperTotalPnl ?? 0;
   const runningCount = activeStrategies.filter((s) => s.status === "running").length;
-
-  useEffect(() => {
-    async function loadPaperPnl() {
-      try {
-        const [paper, settings] = await Promise.all([
-          getPaperTradingState(),
-          getSettings(),
-        ]);
-        const trades = normalizePaperTrades(paper.trades ?? []);
-        const starting = resolvePaperStartingBalance(settings);
-        const breakdown = computePnlBreakdown(
-          trades,
-          paper.holdings,
-          paper.balance,
-          starting
-        );
-        setPaperTotalPnl(breakdown.allTimePnl);
-      } catch {
-        setPaperTotalPnl(null);
-      }
-    }
-    void loadPaperPnl();
-    const onPaperUpdate = () => void loadPaperPnl();
-    window.addEventListener("paper-trading-updated", onPaperUpdate);
-    return () => window.removeEventListener("paper-trading-updated", onPaperUpdate);
-  }, []);
 
   useEffect(() => {
     async function loadRunnerMeta() {
@@ -701,34 +629,6 @@ function StrategiesPageContent() {
       setIsScanning(false);
     }
   };
-
-  const filteredDefinitions = STRATEGY_DEFINITIONS.filter((d) =>
-    categoryFilter === "all" ? true : d.category === categoryFilter
-  );
-
-  useEffect(() => {
-    const visible = STRATEGY_DEFINITIONS.filter((def) =>
-      categoryFilter === "all" ? true : def.category === categoryFilter
-    );
-    if (
-      visible.length > 0 &&
-      !visible.some((def) => def.id === selectedStrategy)
-    ) {
-      setSelectedStrategy(visible[0].id);
-      setShareQuery("");
-    }
-  }, [categoryFilter, selectedStrategy]);
-  const selectedDef = getStrategyDef(selectedStrategy);
-  const selectedState = cardState[selectedStrategy];
-  const selectedIsNse =
-    selectedState.symbols.trim().toUpperCase() === "NSE EQ";
-  const selectedSymbols = selectedIsNse
-    ? nseSymbols
-    : parseSymbols(selectedState.symbols);
-  const shareNeedle = shareQuery.trim().toUpperCase();
-  const visibleShares = shareNeedle
-    ? selectedSymbols.filter((symbol) => symbol.includes(shareNeedle))
-    : selectedSymbols;
 
   if (!mounted) {
     return (
@@ -829,6 +729,64 @@ function StrategiesPageContent() {
 
       {pageSection === "active" && (
         <div className="space-y-4">
+          <div className="rounded-xl border border-border bg-bg-secondary">
+            <div className="border-b border-border px-4 py-3 sm:px-6">
+              <h2 className="text-sm font-semibold text-text-primary">Turn strategies on</h2>
+              <p className="mt-1 text-xs text-text-tertiary">
+                Each strategy scans the NSE EQ list. Paper is the default.
+              </p>
+            </div>
+            <div className="divide-y divide-border">
+              {STRATEGY_DEFINITIONS.map((def) => {
+                const state = cardState[def.id];
+                const Icon = def.icon;
+                return (
+                  <div
+                    key={def.id}
+                    className="flex flex-wrap items-center gap-2 px-4 py-3 sm:px-6"
+                  >
+                    <Icon className="h-4 w-4 text-text-secondary" />
+                    <span className="min-w-0 flex-1 text-sm font-medium text-text-primary">
+                      {def.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCardState((prev) => ({
+                          ...prev,
+                          [def.id]: {
+                            ...prev[def.id],
+                            paperTrading: !prev[def.id].paperTrading,
+                          },
+                        }))
+                      }
+                      className={cn(
+                        "rounded-lg px-2 py-1 text-[10px] font-medium",
+                        state.paperTrading
+                          ? "bg-amber-500/10 text-amber-400"
+                          : "bg-red-500/10 text-red-400"
+                      )}
+                    >
+                      {state.paperTrading ? "Paper" : "Live"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleCardActive(def.id)}
+                      className={cn(
+                        "rounded-lg px-3 py-1 text-[10px] font-semibold",
+                        state.active
+                          ? "bg-emerald-100 text-emerald-900"
+                          : "bg-accent text-brand"
+                      )}
+                    >
+                      {state.active ? "On" : "Activate"}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Active Strategies Table — dedicated tab */}
           <div className="rounded-xl border border-border bg-bg-secondary">
             <div className="flex items-center justify-between border-b border-border px-6 py-4">
@@ -840,15 +798,7 @@ function StrategiesPageContent() {
 
             {activeStrategies.length === 0 ? (
               <div className="px-6 py-12 text-center text-sm text-text-tertiary">
-                No active strategies. Switch to{" "}
-                <button
-                  type="button"
-                  onClick={() => setSection("configure")}
-                  className="text-accent font-medium hover:underline"
-                >
-                  Configure
-                </button>{" "}
-                to activate one.
+                No active strategies yet. Activate one above.
               </div>
             ) : (
               <ActiveStrategiesTable
@@ -862,321 +812,43 @@ function StrategiesPageContent() {
       )}
 
       {pageSection === "configure" && (
-        <>
-      <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 mb-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-text-secondary">
-            <CheckCircle2 className="inline h-3.5 w-3.5 text-emerald-400 mr-1 -mt-0.5" />
-            Auto scans every <strong className="text-text-primary">30 min</strong> (NSE hours via Contabo).
-            {lastCronAt && (
-              <span className="text-emerald-400/90 ml-2">
-                Last cron:{" "}
-                {new Date(lastCronAt).toLocaleString("en-IN", {
-                  timeZone: "Asia/Kolkata",
-                  day: "2-digit",
-                  month: "short",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  hour12: false,
-                })}{" "}
-                IST
-              </span>
-            )}
-          </p>
-          <span
-            className={cn(
-              "shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-medium",
-              runningCount > 0
-                ? "bg-emerald-100 text-emerald-900"
-                : "bg-amber-100 text-amber-950"
-            )}
-          >
-            {runningCount > 0
-              ? `${runningCount} running`
-              : "Start a strategy to enable scans"}
-          </span>
-        </div>
-      </div>
-      <LastScanPanel summary={lastScanSummary ?? null} className="mb-2" />
-
-      {/* Category filter */}
-      <div className="flex flex-wrap items-center gap-2">
-        {(["all", "basic", "advanced"] as const).map((cat) => (
-          <button
-            key={cat}
-            onClick={() => setCategoryFilter(cat)}
-            className={cn(
-              "rounded-lg px-4 py-2 text-xs font-medium transition-colors",
-              categoryFilter === cat
-                ? "bg-accent text-brand"
-                : "bg-bg-tertiary text-text-secondary hover:bg-bg-hover"
-            )}
-          >
-            {cat === "all" ? "All strategies" : cat === "basic" ? "Basic (5)" : "Advanced (7)"}
-          </button>
-        ))}
-        <p className="text-[10px] text-text-tertiary ml-1 w-full sm:w-auto">
-          Win rates are historical backtest benchmarks — not guaranteed future performance.
-        </p>
-      </div>
-
-      <div className="flex flex-wrap gap-3">
-        {filteredDefinitions.map((def) => {
-          const state = cardState[def.id];
-          const Icon = def.icon;
-          const selected = selectedStrategy === def.id;
-          return (
-            <button
-              key={def.id}
-              type="button"
-              onClick={() => {
-                setSelectedStrategy(def.id);
-                setShareQuery("");
-              }}
-              className={cn(
-                "flex min-w-[168px] shrink-0 flex-col items-start gap-2 rounded-xl border px-3 py-3 text-left transition-colors",
-                selected
-                  ? "border-accent bg-accent-muted shadow-sm ring-1 ring-accent/30"
-                  : "border-border bg-bg-secondary hover:border-accent/40"
-              )}
-            >
-              <span className="flex w-full items-center justify-between gap-2">
-                <span
-                  className={cn(
-                    "flex h-8 w-8 items-center justify-center rounded-lg",
-                    state.active
-                      ? "bg-accent/25 text-accent"
-                      : "bg-bg-tertiary text-text-secondary"
-                  )}
-                >
-                  <Icon className="h-4 w-4" />
-                </span>
-                <span
-                  className={cn(
-                    "rounded-full px-2 py-0.5 text-[10px] font-medium",
-                    state.active
-                      ? "bg-emerald-100 text-emerald-900"
-                      : "bg-bg-tertiary text-text-tertiary"
-                  )}
-                >
-                  {state.active ? "On" : "Off"}
-                </span>
-              </span>
-              <span className="text-sm font-semibold text-text-primary">
-                {def.name}
-              </span>
-              <span className="text-[10px] text-text-tertiary">
-                {state.paperTrading ? "Paper" : "Live"} · {state.timeframe}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="rounded-xl border border-border bg-bg-secondary">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-4 sm:px-6">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-text-primary">
-              {selectedDef.name}
-            </h2>
-            <p className="mt-1 text-sm text-text-secondary">
-              {selectedDef.description}
-            </p>
-            <p className="mt-1 text-xs text-text-tertiary">
-              {selectedDef.winRate}% historical win rate · {selectedDef.riskLevel} risk · {selectedDef.bestFor}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                setCardState((prev) => ({
-                  ...prev,
-                  [selectedStrategy]: {
-                    ...prev[selectedStrategy],
-                    paperTrading: !prev[selectedStrategy].paperTrading,
-                  },
-                }))
-              }
-              className={cn(
-                "rounded-lg px-3 py-1.5 text-xs font-medium",
-                selectedState.paperTrading
-                  ? "bg-amber-500/10 text-amber-400"
-                  : "bg-red-500/10 text-red-400"
-              )}
-            >
-              {selectedState.paperTrading ? "Paper" : "Live"}
-            </button>
-            <button
-              type="button"
-              onClick={() => toggleCardActive(selectedStrategy)}
-              className={cn(
-                "rounded-lg px-4 py-1.5 text-xs font-semibold",
-                selectedState.active
-                  ? "bg-emerald-100 text-emerald-900"
-                  : "bg-accent text-brand"
-              )}
-            >
-              {selectedState.active ? "Turn off" : "Activate"}
-            </button>
-          </div>
-        </div>
-
-        <div className="space-y-4 px-4 py-4 sm:px-6">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {selectedDef.params.map((p) => (
-              <div key={p.key}>
-                <label className="mb-1 block text-xs text-text-tertiary">
-                  {p.label}
-                </label>
-                <input
-                  type="number"
-                  value={selectedState.params[p.key]}
-                  onChange={(e) =>
-                    setCardState((prev) => ({
-                      ...prev,
-                      [selectedStrategy]: {
-                        ...prev[selectedStrategy],
-                        params: {
-                          ...prev[selectedStrategy].params,
-                          [p.key]: Number(e.target.value),
-                        },
-                      },
-                    }))
-                  }
-                  className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary outline-none focus:border-accent"
-                />
-              </div>
-            ))}
-            <div>
-              <label className="mb-1 block text-xs text-text-tertiary">
-                Timeframe
-              </label>
-              <select
-                value={selectedState.timeframe}
-                onChange={(e) =>
-                  setCardState((prev) => ({
-                    ...prev,
-                    [selectedStrategy]: {
-                      ...prev[selectedStrategy],
-                      timeframe: e.target.value as Timeframe,
-                    },
-                  }))
-                }
-                className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary outline-none focus:border-accent"
+        <div className="space-y-4">
+          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-text-secondary">
+                <CheckCircle2 className="mr-1 -mt-0.5 inline h-3.5 w-3.5 text-emerald-400" />
+                Auto scans every <strong className="text-text-primary">30 min</strong> (NSE hours via Contabo).
+                {lastCronAt && (
+                  <span className="ml-2 text-emerald-400/90">
+                    Last cron:{" "}
+                    {new Date(lastCronAt).toLocaleString("en-IN", {
+                      timeZone: "Asia/Kolkata",
+                      day: "2-digit",
+                      month: "short",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      hour12: false,
+                    })}{" "}
+                    IST
+                  </span>
+                )}
+              </p>
+              <span
+                className={cn(
+                  "shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-medium",
+                  runningCount > 0
+                    ? "bg-emerald-100 text-emerald-900"
+                    : "bg-amber-100 text-amber-950"
+                )}
               >
-                {TIMEFRAMES.map((tf) => (
-                  <option key={tf} value={tf}>
-                    {tf}
-                  </option>
-                ))}
-              </select>
+                {runningCount > 0
+                  ? `${runningCount} running`
+                  : "Start a strategy to enable scans"}
+              </span>
             </div>
           </div>
-
-          <div>
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-text-primary">
-                  Shares this strategy scans
-                </h3>
-                <p className="text-xs text-text-tertiary">
-                  {selectedIsNse
-                    ? `NSE mainboard EQ · ${selectedSymbols.length || "loading"} shares`
-                    : `${selectedSymbols.length} share${selectedSymbols.length === 1 ? "" : "s"}`}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { label: "Nifty 50", key: "nifty50" },
-                  { label: "Bank Nifty", key: "banknifty" },
-                  { label: "Top 100", key: "top100" },
-                  { label: "NSE EQ", key: "nse" },
-                ].map((preset) => (
-                  <button
-                    key={preset.key}
-                    type="button"
-                    onClick={() => applyPreset(selectedStrategy, preset.key)}
-                    className="rounded-lg bg-accent-muted px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent-hover/20"
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {!selectedIsNse && (
-              <input
-                type="text"
-                value={selectedState.symbols}
-                onChange={(e) =>
-                  setCardState((prev) => ({
-                    ...prev,
-                    [selectedStrategy]: {
-                      ...prev[selectedStrategy],
-                      symbols: e.target.value,
-                    },
-                  }))
-                }
-                placeholder="RELIANCE, TCS, INFY"
-                className="mb-3 w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm uppercase text-text-primary outline-none focus:border-accent"
-              />
-            )}
-
-            <input
-              type="search"
-              value={shareQuery}
-              onChange={(e) => setShareQuery(e.target.value)}
-              placeholder="Find a share"
-              className="mb-3 w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary outline-none focus:border-accent"
-            />
-
-            <div className="max-h-[60vh] min-h-[280px] overflow-y-auto rounded-xl border border-border bg-bg-primary p-3">
-              {visibleShares.length === 0 ? (
-                <p className="px-1 py-6 text-center text-sm text-text-tertiary">
-                  {selectedIsNse && nseSymbols.length === 0
-                    ? "Loading the NSE EQ share list…"
-                    : "No shares match this filter."}
-                </p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {visibleShares.map((symbol) => (
-                    <span
-                      key={symbol}
-                      className="rounded-md border border-border bg-bg-secondary px-2 py-1 font-mono text-xs text-text-primary"
-                    >
-                      {symbol}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+          <LastScanPanel summary={lastScanSummary ?? null} />
         </div>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-bg-secondary px-4 py-3">
-        <p className="text-sm text-text-secondary">
-          <span className="font-medium text-text-primary">Active:</span>{" "}
-          {activeStrategies.length === 0
-            ? "none"
-            : `${runningCount} running · ${activeStrategies.length} total`}
-          {activeStrategies.length > 0 && (
-            <span className="text-text-tertiary">
-              {" "}
-              · {formatCurrency(totalPnl)} paper P&amp;L
-            </span>
-          )}
-        </p>
-        <button
-          type="button"
-          onClick={() => setSection("active")}
-          className="text-xs font-medium text-accent hover:underline"
-        >
-          Open active strategies →
-        </button>
-      </div>
-        </>
       )}
 
     </div>

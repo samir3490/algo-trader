@@ -14,10 +14,10 @@ const SECTIONS: {
 }[] = [
   {
     id: "configure",
-    label: "Configure strategies",
-    shortLabel: "Configure",
+    label: "Last scan",
+    shortLabel: "Scan",
     icon: BrainCircuit,
-    description: "Tiles, shares, activate",
+    description: "Scan tiles and share lists",
   },
   {
     id: "active",

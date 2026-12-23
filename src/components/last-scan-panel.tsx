@@ -91,7 +91,7 @@ export default function LastScanPanel({
         className
       )}
     >
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="space-y-4">
         <div className="flex items-start gap-3">
           <BarChart3
             className={cn(
@@ -121,7 +121,7 @@ export default function LastScanPanel({
         </div>
 
         {d && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs min-w-[240px]">
+          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
             <Stat
               label="BUY signals"
               value={d.buySignals}
@@ -243,10 +243,10 @@ export default function LastScanPanel({
 
       {activeDetail && (
         <div className="mt-4 rounded-lg border border-accent/30 bg-bg-tertiary/30">
-          <div className="flex items-center justify-between gap-3 border-b border-border px-3 py-2">
-            <p className="text-xs font-medium text-text-primary">
+          <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+            <p className="text-sm font-medium text-text-primary">
               {DETAIL_LABELS[activeDetail]}
-              {activeList ? ` (${activeList.length})` : ""}
+              {activeList ? ` · ${activeList.length} shares` : ""}
             </p>
             <button
               type="button"
@@ -258,17 +258,17 @@ export default function LastScanPanel({
             </button>
           </div>
           {activeList && activeList.length > 0 ? (
-            <ul className="max-h-56 overflow-y-auto divide-y divide-border/50">
+            <ul className="grid grid-cols-1 gap-px bg-border/40 md:grid-cols-2 xl:grid-cols-3">
               {activeList.map((item, i) => (
                 <li
                   key={`${item.symbol}-${i}`}
-                  className="flex items-start gap-3 px-3 py-2.5 text-sm"
+                  className="flex items-start gap-3 bg-bg-secondary px-4 py-3 text-sm"
                 >
-                  <span className="font-semibold text-text-primary w-24 shrink-0 truncate pt-0.5">
+                  <span className="w-28 shrink-0 truncate pt-0.5 font-semibold text-text-primary">
                     {item.symbol}
                   </span>
                   {item.meta ? (
-                    <span className="text-xs text-text-secondary leading-snug min-w-0 break-words">
+                    <span className="min-w-0 break-words text-xs leading-snug text-text-secondary">
                       {item.meta}
                     </span>
                   ) : null}
@@ -276,7 +276,7 @@ export default function LastScanPanel({
               ))}
             </ul>
           ) : (
-            <p className="px-3 py-4 text-sm text-text-tertiary">
+            <p className="px-4 py-6 text-sm text-text-tertiary">
               No symbol list for this scan — run <strong className="text-text-secondary">Run scan now</strong> after deploy to capture details.
             </p>
           )}
@@ -387,38 +387,48 @@ function Stat({
       ? value.toLocaleString("en-IN", { maximumFractionDigits: 2 })
       : resolvedValue;
 
-  return (
-    <div
-      className={cn(
-        "rounded-lg bg-bg-tertiary/40 px-2.5 py-2",
-        isActive && "ring-1 ring-accent/50"
-      )}
-    >
+  const body = (
+    <>
       <p className="text-text-tertiary">{label}</p>
-      {clickable ? (
-        <button
-          type="button"
-          onClick={() => onSelect?.(isActive ? null : detailKey!)}
-          className={cn(
-            "mt-0.5 inline-flex items-center gap-1 font-semibold tabular-nums underline-offset-2 hover:underline",
-            highlight ? "text-amber-400" : "text-accent"
-          )}
-        >
-          {display}
+      <p
+        className={cn(
+          "mt-0.5 inline-flex items-center gap-1 font-semibold tabular-nums",
+          highlight ? "text-amber-400" : clickable ? "text-accent" : "text-text-primary"
+        )}
+      >
+        {display}
+        {clickable ? (
           <ChevronDown
             className={cn("h-3 w-3 transition-transform", isActive && "rotate-180")}
           />
-        </button>
-      ) : (
-        <p
-          className={cn(
-            "font-semibold tabular-nums",
-            highlight ? "text-amber-400" : "text-text-primary"
-          )}
-        >
-          {display}
-        </p>
+        ) : null}
+      </p>
+    </>
+  );
+
+  if (clickable) {
+    return (
+      <button
+        type="button"
+        onClick={() => onSelect?.(isActive ? null : detailKey!)}
+        className={cn(
+          "rounded-lg bg-bg-tertiary/40 px-3 py-2.5 text-left transition-colors hover:bg-bg-hover",
+          isActive && "ring-1 ring-accent/50"
+        )}
+      >
+        {body}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        "rounded-lg bg-bg-tertiary/40 px-3 py-2.5",
+        isActive && "ring-1 ring-accent/50"
       )}
+    >
+      {body}
     </div>
   );
 }
