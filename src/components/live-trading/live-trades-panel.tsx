@@ -5,6 +5,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Clock,
+  Download,
   Loader2,
   Search,
   X,
@@ -44,6 +45,7 @@ import PaginationBar, {
 } from "@/components/ui/pagination-bar";
 import { useTableSort } from "@/hooks/use-table-sort";
 import SortableTh from "@/components/ui/sortable-th";
+import { downloadLiveTradesExcel } from "@/lib/export/live-trades-excel";
 
 export interface LiveTradeRow extends EnrichedPaperTrade {
   orderId?: string;
@@ -249,7 +251,18 @@ export default function LiveTradesPanel({
                 </button>
               ))}
             </div>
-            <p className="text-xs text-text-tertiary">{periodLabel}</p>
+            <div className="flex items-center gap-2">
+              <p className="text-xs text-text-tertiary">{periodLabel}</p>
+              <button
+                type="button"
+                onClick={() => downloadLiveTradesExcel(sortedEnrichedTrades, brokerLabel)}
+                disabled={sortedEnrichedTrades.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg-elevated px-3 py-1.5 text-xs font-semibold text-text-primary hover:bg-bg-tertiary disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export Excel
+              </button>
+            </div>
           </div>
 
           {tradePeriod === "custom" && (
