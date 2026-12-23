@@ -38,9 +38,13 @@ const DETAIL_LABELS: Record<ScanDetailKey, string> = {
 export default function LastScanPanel({
   summary,
   className,
+  lastCronAt,
+  runningCount,
 }: {
   summary: ScanSummary | null;
   className?: string;
+  lastCronAt?: string | null;
+  runningCount?: number;
 }) {
   const [activeDetail, setActiveDetail] = useState<ScanDetailKey | null>(null);
 
@@ -86,42 +90,42 @@ export default function LastScanPanel({
   return (
     <section
       className={cn(
-        "rounded-xl border bg-bg-secondary p-5",
+        "rounded-xl border bg-bg-secondary p-3 sm:p-4",
         zeroTrades ? "border-amber-500/40" : "border-border",
         className
       )}
     >
-      <div className="space-y-4">
-        <div className="flex items-start gap-3">
-          <BarChart3
-            className={cn(
-              "h-5 w-5 mt-0.5 shrink-0",
-              zeroTrades ? "text-amber-400" : "text-accent"
-            )}
-          />
-          <div>
-            <h2 className="text-sm font-semibold text-text-primary">Last strategy scan</h2>
-            <p className="mt-1 text-xs text-text-tertiary">
-              {formatDateTimeIST(summary.ranAt)} · {summary.scanned} strategies scanned
-            </p>
-            <p className="mt-2 text-sm text-text-primary">
-              <span className="font-medium">{summary.signalsFound}</span> signals ·{" "}
-              <span className={cn("font-medium", summary.tradesExecuted > 0 && "text-emerald-400")}>
-                {summary.tradesExecuted}
-              </span>{" "}
-              trades placed
-            </p>
-            {d?.sizingSummary && (
-              <p className="mt-2 text-xs text-text-secondary">
-                <span className="font-medium text-text-primary">Sizing: </span>
-                {d.sizingSummary}
-              </p>
-            )}
-          </div>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <p className="text-sm text-text-primary">
+            <span className="font-semibold">{summary.signalsFound}</span> signals
+            <span className="text-text-tertiary"> · </span>
+            <span className={cn("font-semibold", summary.tradesExecuted > 0 && "text-emerald-400")}>
+              {summary.tradesExecuted}
+            </span>{" "}
+            trades
+          </p>
+          <p className="text-xs text-text-tertiary">
+            {formatDateTimeIST(summary.ranAt)}
+            {" · "}
+            {summary.scanned} strategies
+            {typeof runningCount === "number" ? ` · ${runningCount} running` : ""}
+            {d?.sizingSummary ? ` · ${d.sizingSummary}` : ""}
+            {lastCronAt
+              ? ` · auto scan ${new Date(lastCronAt).toLocaleString("en-IN", {
+                  timeZone: "Asia/Kolkata",
+                  day: "2-digit",
+                  month: "short",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hour12: false,
+                })} IST`
+              : ""}
+          </p>
         </div>
 
         {d && (
-          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4 xl:grid-cols-8">
             <Stat
               label="BUY signals"
               value={d.buySignals}
@@ -283,12 +287,6 @@ export default function LastScanPanel({
         </div>
       )}
 
-      {d && !activeDetail && (
-        <p className="mt-3 text-[10px] text-text-tertiary">
-          Click a stat with a count to see the symbol list.
-        </p>
-      )}
-
       {zeroTrades && !d && (
         <p className="mt-4 flex items-start gap-2 text-sm text-amber-300/90">
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
@@ -297,7 +295,7 @@ export default function LastScanPanel({
       )}
 
       {zeroTrades && d && (
-        <div className="mt-4 space-y-3">
+        <div className="mt-3 space-y-2">
           {d.liveSignals > 0 && d.paperSignals === 0 && (
             <p className="flex items-start gap-2 text-sm text-amber-300/90">
               <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
@@ -329,11 +327,11 @@ export default function LastScanPanel({
               <p className="text-xs font-medium uppercase tracking-wider text-text-tertiary mb-2">
                 Why trades were skipped
               </p>
-              <ul className="space-y-1.5">
+              <ul className="flex flex-wrap gap-1.5">
                 {reasons.map(([reason, count]) => (
                   <li
                     key={reason}
-                    className="inline-flex items-center gap-3 rounded-lg bg-bg-tertiary/50 px-3 py-2 text-sm max-w-full"
+                    className="inline-flex max-w-full items-center gap-2 rounded-md bg-bg-tertiary/50 px-2 py-1 text-xs"
                   >
                     <span className="text-text-secondary truncate max-w-[16rem]">{reason}</span>
                     <span className="shrink-0 font-mono text-xs text-text-tertiary">{count}</span>
@@ -412,7 +410,7 @@ function Stat({
         type="button"
         onClick={() => onSelect?.(isActive ? null : detailKey!)}
         className={cn(
-          "rounded-lg bg-bg-tertiary/40 px-3 py-2.5 text-left transition-colors hover:bg-bg-hover",
+          "rounded-lg bg-bg-tertiary/40 px-2.5 py-2 text-left transition-colors hover:bg-bg-hover",
           isActive && "ring-1 ring-accent/50"
         )}
       >
@@ -424,7 +422,7 @@ function Stat({
   return (
     <div
       className={cn(
-        "rounded-lg bg-bg-tertiary/40 px-3 py-2.5",
+        "rounded-lg bg-bg-tertiary/40 px-2.5 py-2",
         isActive && "ring-1 ring-accent/50"
       )}
     >

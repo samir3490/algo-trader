@@ -5,7 +5,6 @@ import { useTableSort } from "@/hooks/use-table-sort";
 import SortableTh from "@/components/ui/sortable-th";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  TrendingUp,
   Play,
   Pause,
   Square,
@@ -13,7 +12,6 @@ import {
   Shield,
   Loader2,
   ScrollText,
-  CheckCircle2,
 } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
@@ -35,7 +33,6 @@ import {
 import AuditLogsPanel from "@/components/audit-logs-panel";
 import TradeAuditPanel from "@/components/trade-audit-panel";
 import LastScanPanel from "@/components/last-scan-panel";
-import { formatScanAuditMessage } from "@/lib/strategies/scan-diagnostics";
 import StrategiesSectionNav, {
   strategiesSectionFromParam,
   type StrategiesSection,
@@ -127,20 +124,6 @@ function firestoreToLocal(strategies: FirestoreStrategy[]): ActiveStrategy[] {
 function persistStrategies(strategies: ActiveStrategy[]) {
   saveActiveStrategiesToCache(strategies);
   saveFirestoreStrategies(localToFirestore(strategies));
-}
-
-function formatScanFeedback(
-  summary: StrategyRunnerMeta["lastScanSummary"]
-): string {
-  if (!summary) return "";
-  const detail = formatScanAuditMessage(
-    summary.signalsFound,
-    summary.tradesExecuted,
-    summary.diagnostics
-  );
-  return detail.startsWith("Scan:")
-    ? detail.replace(/^Scan:/, "Last scan:")
-    : detail;
 }
 
 function ActiveStrategiesTable({
@@ -378,7 +361,6 @@ function StrategiesPageContent() {
     return init as Record<StrategyType, typeof init[string]>;
   });
 
-  const [lastRunnerAt, setLastRunnerAt] = useState<string | null>(null);
   const [lastCronAt, setLastCronAt] = useState<string | null>(null);
   const [lastScanSummary, setLastScanSummary] = useState<
     StrategyRunnerMeta["lastScanSummary"] | null
@@ -542,18 +524,13 @@ function StrategiesPageContent() {
     async function loadRunnerMeta() {
       const meta = await getStrategyRunnerMeta();
       if (meta.lastRunAt) {
-        setLastRunnerAt(meta.lastRunAt);
         localStorage.setItem("strategy_runner_last_run", meta.lastRunAt);
-      } else {
-        const stored = localStorage.getItem("strategy_runner_last_run");
-        if (stored) setLastRunnerAt(stored);
       }
       if (meta.lastCronAt) {
         setLastCronAt(meta.lastCronAt);
       }
       if (meta.lastScanSummary) {
         setLastScanSummary(meta.lastScanSummary);
-        setScanFeedback(formatScanFeedback(meta.lastScanSummary));
       }
     }
     void loadRunnerMeta();
@@ -591,7 +568,6 @@ function StrategiesPageContent() {
       if (res.ok && data.ok !== false) {
         const now = (data.ranAt as string) ?? new Date().toISOString();
         localStorage.setItem("strategy_runner_last_run", now);
-        setLastRunnerAt(now);
         const summary = {
           ranAt: now,
           scanned: Number(data.scanned ?? 0),
@@ -604,11 +580,7 @@ function StrategiesPageContent() {
             : undefined,
         };
         setLastScanSummary(summary);
-        setScanFeedback(
-          summary.tradesExecuted === 0 && summary.signalsFound > 0
-            ? formatScanFeedback(summary)
-            : `Scan complete: ${summary.scanned} symbols · ${summary.signalsFound} signal${summary.signalsFound !== 1 ? "s" : ""} · ${summary.tradesExecuted} trade${summary.tradesExecuted !== 1 ? "s" : ""} placed.`
-        );
+        setScanFeedback(null);
         window.dispatchEvent(new CustomEvent("strategies-updated"));
         window.dispatchEvent(new CustomEvent("paper-trading-updated"));
         getFirestoreStrategies().then((fs) => setActiveStrategies(firestoreToLocal(fs)));
@@ -640,21 +612,15 @@ function StrategiesPageContent() {
   }
 
   return (
-    <div className="min-h-screen p-3 sm:p-4 md:p-6 space-y-6 sm:space-y-8">
-      {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary">Trading Strategies</h1>
-          <p className="mt-1 text-sm text-text-secondary">
-            Configure and manage your algorithmic trading strategies
-          </p>
-        </div>
+    <div className="min-h-screen space-y-3 p-3 sm:p-4 md:p-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-xl font-bold text-text-primary sm:text-2xl">Trading Strategies</h1>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setSection("audit")}
             className={cn(
-              "inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium transition-colors",
+              "inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors",
               pageSection === "audit"
                 ? "border-accent bg-accent-muted text-brand"
                 : "border-border bg-bg-secondary text-text-secondary hover:border-accent/40"
@@ -672,7 +638,7 @@ function StrategiesPageContent() {
                 ? "Start at least one strategy first"
                 : "Run strategy scan now"
             }
-            className="inline-flex items-center gap-2 rounded-xl border border-emerald-600/50 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-900 transition-colors hover:bg-emerald-100 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-lg border border-emerald-600/50 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-900 transition-colors hover:bg-emerald-100 disabled:opacity-50"
           >
             {isScanning ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -706,7 +672,7 @@ function StrategiesPageContent() {
               className="ml-3 text-xs font-medium text-accent underline"
               onClick={() => setSection("audit")}
             >
-              View Audit / Last scan
+              View audit logs
             </button>
           )}
         </div>
@@ -720,8 +686,7 @@ function StrategiesPageContent() {
       />
 
       {pageSection === "audit" && (
-        <div className="space-y-4">
-          <LastScanPanel summary={lastScanSummary ?? null} />
+        <div className="space-y-3">
           <TradeAuditPanel />
           <AuditLogsPanel tall />
         </div>
@@ -812,43 +777,11 @@ function StrategiesPageContent() {
       )}
 
       {pageSection === "configure" && (
-        <div className="space-y-4">
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-text-secondary">
-                <CheckCircle2 className="mr-1 -mt-0.5 inline h-3.5 w-3.5 text-emerald-400" />
-                Auto scans every <strong className="text-text-primary">30 min</strong> (NSE hours via Contabo).
-                {lastCronAt && (
-                  <span className="ml-2 text-emerald-400/90">
-                    Last cron:{" "}
-                    {new Date(lastCronAt).toLocaleString("en-IN", {
-                      timeZone: "Asia/Kolkata",
-                      day: "2-digit",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      hour12: false,
-                    })}{" "}
-                    IST
-                  </span>
-                )}
-              </p>
-              <span
-                className={cn(
-                  "shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-medium",
-                  runningCount > 0
-                    ? "bg-emerald-100 text-emerald-900"
-                    : "bg-amber-100 text-amber-950"
-                )}
-              >
-                {runningCount > 0
-                  ? `${runningCount} running`
-                  : "Start a strategy to enable scans"}
-              </span>
-            </div>
-          </div>
-          <LastScanPanel summary={lastScanSummary ?? null} />
-        </div>
+        <LastScanPanel
+          summary={lastScanSummary ?? null}
+          lastCronAt={lastCronAt}
+          runningCount={runningCount}
+        />
       )}
 
     </div>

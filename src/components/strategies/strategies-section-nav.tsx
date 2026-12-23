@@ -49,12 +49,9 @@ export default function StrategiesSectionNav({
   runningCount = 0,
 }: Props) {
   return (
-    <div className="sticky top-[53px] md:top-0 z-20 -mx-3 sm:-mx-4 md:-mx-6 px-3 sm:px-4 md:px-6 pt-1 pb-3 bg-bg-primary/95 backdrop-blur-md border-b border-border shadow-sm">
-      <p className="text-[10px] uppercase tracking-[0.2em] text-text-tertiary mb-2 hidden sm:block">
-        Jump to section
-      </p>
+    <div className="sticky top-[53px] z-20 -mx-3 border-b border-border bg-bg-primary/95 px-3 py-2 backdrop-blur-md sm:-mx-4 sm:px-4 md:top-0 md:-mx-5 md:px-5">
       <nav
-        className="flex gap-2 overflow-x-auto pb-0.5 scrollbar-none"
+        className="flex gap-2 overflow-x-auto scrollbar-none"
         aria-label="Strategy page sections"
       >
         {SECTIONS.map((section) => {
@@ -74,7 +71,7 @@ export default function StrategiesSectionNav({
               onClick={() => onChange(section.id)}
               title={section.description}
               className={cn(
-                "flex shrink-0 items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition-all",
+                "flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-left transition-all",
                 isActive
                   ? "border-accent bg-accent-muted shadow-sm ring-1 ring-accent/30"
                   : "border-border bg-bg-secondary hover:border-accent/40 hover:bg-bg-hover"
@@ -96,9 +93,7 @@ export default function StrategiesSectionNav({
                   <span className="sm:hidden">{section.shortLabel}</span>
                   <span className="hidden sm:inline">{section.label}</span>
                 </span>
-                <span className="text-[10px] text-text-tertiary hidden md:block truncate max-w-[140px]">
-                  {section.description}
-                </span>
+                <span className="sr-only">{section.description}</span>
               </span>
               {badge && (
                 <span
