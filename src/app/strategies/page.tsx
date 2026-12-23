@@ -21,7 +21,6 @@ import {
 } from "lucide-react";
 import { cn, formatCurrency, formatPercent } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
-import { NSE_INSTRUMENTS } from "@/lib/instruments";
 import {
   getActiveStrategies as getFirestoreStrategies,
   getStrategyRunnerMeta,
@@ -72,7 +71,7 @@ interface ActiveStrategy {
   timeframe: Timeframe;
   createdAt: string;
   symbols?: string[];
-  universe?: "nifty50" | "banknifty" | "top100" | "custom";
+  universe?: "nifty50" | "banknifty" | "top100" | "nse" | "custom";
   universeTopN?: number;
 }
 
@@ -173,9 +172,11 @@ function ActiveStrategiesTable({
       sortRows(activeStrategies, {
         strategy: (s) => getStrategyDef(s.type).name,
         symbol: (s) =>
-          s.symbols && s.symbols.length > 1
-            ? `Universe (${s.symbols.length})`
-            : s.symbol,
+          s.universe === "nse"
+            ? "NSE EQ"
+            : s.symbols && s.symbols.length > 1
+              ? `Universe (${s.symbols.length})`
+              : s.symbol,
         mode: (s) => s.mode,
         status: (s) => s.status,
         timeframe: (s) => s.timeframe,
@@ -218,9 +219,11 @@ function ActiveStrategiesTable({
                   </div>
                 </td>
                 <td className="whitespace-nowrap px-6 py-4 font-mono text-sm text-text-secondary">
-                  {s.symbols && s.symbols.length > 1
-                    ? `Universe (${s.symbols.length})`
-                    : s.symbol}
+                  {s.universe === "nse"
+                    ? "NSE EQ"
+                    : s.symbols && s.symbols.length > 1
+                      ? `Universe (${s.symbols.length})`
+                      : s.symbol}
                 </td>
                 <td className="whitespace-nowrap px-6 py-4">
                   <span
@@ -378,8 +381,8 @@ function StrategiesPageContent() {
     for (const def of STRATEGY_DEFINITIONS) {
       init[def.id] = {
         params: getDefaultParams(def),
-        symbols: "RELIANCE",
-        timeframe: "15min" as Timeframe,
+        symbols: "NSE EQ",
+        timeframe: "Day" as Timeframe,
         paperTrading: true,
         active: false,
       };
@@ -389,8 +392,8 @@ function StrategiesPageContent() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalType, setModalType] = useState<StrategyType>("sma");
-  const [modalSymbols, setModalSymbols] = useState("RELIANCE");
-  const [modalTimeframe, setModalTimeframe] = useState<Timeframe>("15min");
+  const [modalSymbols, setModalSymbols] = useState("NSE EQ");
+  const [modalTimeframe, setModalTimeframe] = useState<Timeframe>("Day");
   const [modalPaper, setModalPaper] = useState(true);
   const [modalParams, setModalParams] = useState<Record<string, number>>(() =>
     getDefaultParams(STRATEGY_DEFINITIONS[0])
@@ -488,15 +491,39 @@ function StrategiesPageContent() {
   }
 
   const handleModalSave = useCallback(() => {
-    const symbols = parseSymbols(modalSymbols);
     const def = getStrategyDef(modalType);
+    if (modalSymbols.trim().toUpperCase() === "NSE EQ") {
+      const newStrategy: ActiveStrategy = {
+        id: `active-${Date.now()}-universe`,
+        name: def.name,
+        type: modalType,
+        symbol: "RELIANCE",
+        symbols: [],
+        universe: "nse",
+        exchange: "NSE",
+        mode: modalPaper ? "paper" : "live",
+        status: "running",
+        signals: 0,
+        pnl: 0,
+        params: { ...modalParams },
+        timeframe: "Day",
+        createdAt: new Date().toISOString(),
+      };
+      setActiveStrategies((prev) => [...prev, newStrategy]);
+      setModalOpen(false);
+      return;
+    }
+    const symbols = parseSymbols(modalSymbols);
 
     if (symbols.length > 1) {
       const presetUniverse =
-        symbols.length === NIFTY50_SYMBOLS.length &&
-        symbols.every((s, i) => s === NIFTY50_SYMBOLS[i])
-          ? ("nifty50" as const)
-          : ("custom" as const);
+        symbols.length === TOP100_SYMBOLS.length &&
+        symbols.every((s, i) => s === TOP100_SYMBOLS[i])
+          ? ("top100" as const)
+          : symbols.length === NIFTY50_SYMBOLS.length &&
+              symbols.every((s, i) => s === NIFTY50_SYMBOLS[i])
+            ? ("nifty50" as const)
+            : ("custom" as const);
       const newStrategy: ActiveStrategy = {
         id: `active-${Date.now()}-universe`,
         name: def.name,
@@ -542,6 +569,30 @@ function StrategiesPageContent() {
       const state = cardState[id];
       if (!state.active) {
         const def = getStrategyDef(id);
+        if (state.symbols.trim().toUpperCase() === "NSE EQ") {
+          const newStrategy: ActiveStrategy = {
+            id: `active-${Date.now()}-universe`,
+            name: def.name,
+            type: id,
+            symbol: "RELIANCE",
+            symbols: [],
+            universe: "nse",
+            exchange: "NSE",
+            mode: state.paperTrading ? "paper" : "live",
+            status: "running",
+            signals: 0,
+            pnl: 0,
+            params: { ...state.params },
+            timeframe: "Day",
+            createdAt: new Date().toISOString(),
+          };
+          setActiveStrategies((prev) => [...prev, newStrategy]);
+          setCardState((prev) => ({
+            ...prev,
+            [id]: { ...prev[id], active: true, timeframe: "Day" },
+          }));
+          return;
+        }
         const symbols = parseSymbols(state.symbols);
         const newStrategies: ActiveStrategy[] = symbols.map((sym) => ({
           id: `active-${Date.now()}-${sym}`,
@@ -558,6 +609,10 @@ function StrategiesPageContent() {
           createdAt: new Date().toISOString(),
         }));
         setActiveStrategies((prev) => [...prev, ...newStrategies]);
+      } else if (state.symbols.trim().toUpperCase() === "NSE EQ") {
+        setActiveStrategies((prev) =>
+          prev.filter((s) => !(s.type === id && s.universe === "nse"))
+        );
       } else {
         const symbols = parseSymbols(state.symbols);
         setActiveStrategies((prev) =>
@@ -593,13 +648,19 @@ function StrategiesPageContent() {
     if (preset === "nifty50") symbols = NIFTY50_SYMBOLS.join(", ");
     else if (preset === "banknifty") symbols = BANK_NIFTY_SYMBOLS.join(", ");
     else if (preset === "top100") symbols = TOP100_SYMBOLS.join(", ");
+    else if (preset === "nse") symbols = "NSE EQ";
 
     if (target === "modal") {
       setModalSymbols(symbols);
+      if (preset === "nse") setModalTimeframe("Day");
     } else if (cardId) {
       setCardState((prev) => ({
         ...prev,
-        [cardId]: { ...prev[cardId], symbols },
+        [cardId]: {
+          ...prev[cardId],
+          symbols,
+          timeframe: preset === "nse" ? "Day" : prev[cardId].timeframe,
+        },
       }));
     }
   };
@@ -1101,6 +1162,7 @@ function StrategiesPageContent() {
                       { label: "Nifty 50", key: "nifty50" },
                       { label: "Bank Nifty", key: "banknifty" },
                       { label: "Top 100", key: "top100" },
+                      { label: "NSE EQ", key: "nse" },
                     ].map((preset) => (
                       <button
                         key={preset.key}
@@ -1207,6 +1269,7 @@ function StrategiesPageContent() {
                     { label: "Nifty 50", key: "nifty50" },
                     { label: "Bank Nifty", key: "banknifty" },
                     { label: "Top 100", key: "top100" },
+                    { label: "NSE EQ", key: "nse" },
                   ].map((preset) => (
                     <button
                       key={preset.key}

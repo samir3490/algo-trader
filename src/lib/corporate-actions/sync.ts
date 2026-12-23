@@ -18,7 +18,10 @@ import {
   saveCorporateActionEvents,
 } from "@/lib/corporate-actions/store";
 import type { CorporateActionEvent } from "@/lib/corporate-actions/types";
-import { fetchYahooQuote } from "@/lib/market-data/yahoo";
+import type { DhanCredentials } from "@/lib/brokers/dhan/client";
+import { loadDhanQuoteCreds } from "@/lib/market-data/dhan-quote-creds";
+import { prefetchDhanQuotes } from "@/lib/market-data/dhan-quotes";
+import { resolveLiveQuote } from "@/lib/market-data/resolve-live-quote";
 
 function symKey(symbol: string, exchange?: string): string {
   return `${symbol.trim().toUpperCase()}:${(exchange || "NSE").trim().toUpperCase()}`;
@@ -49,19 +52,28 @@ function mergeEvents(events: CorporateActionEvent[]): CorporateActionEvent[] {
 
 async function detectGapActionsForHoldings(
   rows: { symbol: string; exchange: string; ltp: number }[],
-  now: Date
+  now: Date,
+  dhan?: DhanCredentials | null
 ): Promise<{
   actions: CorporateActionEvent[];
   dayChangeBySymbol: Record<string, number>;
 }> {
   const out: CorporateActionEvent[] = [];
   const dayChangeBySymbol: Record<string, number> = {};
-  // Cap concurrent Yahoo calls.
   const slice = rows.slice(0, 40);
+  await prefetchDhanQuotes(
+    dhan,
+    slice.map((row) => ({ symbol: row.symbol, exchange: row.exchange || "NSE" }))
+  );
   for (const row of slice) {
     if (!(row.ltp > 0)) continue;
     try {
-      const q = await fetchYahooQuote(row.symbol, row.exchange || "NSE");
+      const q = await resolveLiveQuote(
+        row.symbol,
+        row.exchange || "NSE",
+        null,
+        dhan
+      );
       if (!q?.close || !q.lastPrice) continue;
       const sym = row.symbol.trim().toUpperCase();
       dayChangeBySymbol[sym] = dayChangePercent(q.close, q.lastPrice);
@@ -207,7 +219,12 @@ export async function syncCorporateActions(input: {
       }
     }
   }
-  const gapResult = await detectGapActionsForHoldings(gapCandidates, now);
+  const dhanQuotes = await loadDhanQuoteCreds(input.userId);
+  const gapResult = await detectGapActionsForHoldings(
+    gapCandidates,
+    now,
+    dhanQuotes
+  );
   const gap = gapResult.actions;
 
   const detected = mergeEvents([...stored, ...calendar, ...broker, ...gap]);

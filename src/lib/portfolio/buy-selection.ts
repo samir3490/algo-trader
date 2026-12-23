@@ -64,10 +64,12 @@ export interface BuyQualityFilterOptions {
   /** Minimum distinct strategy BUY signals on the symbol (default 1). */
   minBuySignalCount?: number;
   /**
-   * When true, only names with sectorIsStrong === true pass.
-   * Unknown / missing sector data is skipped (fail closed).
+   * When true, lagging sectors are skipped.
+   * Names with no sector still pass, and rank after strong sectors.
    */
   requireStrongSector?: boolean;
+  /** When false and the strong-sector rule is on, no buys pass. */
+  sectorBoardReady?: boolean;
 }
 
 export interface BuyQualitySkip {
@@ -85,6 +87,7 @@ export function filterBuyDecisionsByQuality(
 } {
   const minSignals = Math.max(1, options.minBuySignalCount ?? 1);
   const requireStrong = options.requireStrongSector === true;
+  const sectorBoardReady = options.sectorBoardReady !== false;
   const eligible: PortfolioDecision[] = [];
   const skipped: BuyQualitySkip[] = [];
 
@@ -98,13 +101,17 @@ export function filterBuyDecisionsByQuality(
       });
       continue;
     }
-    if (requireStrong && d.sectorIsStrong !== true) {
+    if (requireStrong && !sectorBoardReady) {
       skipped.push({
         decision: d,
-        reason:
-          d.sectorIsStrong === false
-            ? "Lagging sector — strong-sector buys only"
-            : "Sector unknown / data missing — strong-sector buys only",
+        reason: "Sector data missing — strong-sector buys only",
+      });
+      continue;
+    }
+    if (requireStrong && d.sectorIsStrong === false) {
+      skipped.push({
+        decision: d,
+        reason: "Lagging sector — strong-sector buys only",
       });
       continue;
     }
@@ -124,6 +131,7 @@ export function selectTopBuyDecisionsForScan(
     maxPositions: number;
     minBuySignalCount?: number;
     requireStrongSector?: boolean;
+    sectorBoardReady?: boolean;
   }
 ): {
   ranked: PortfolioDecision[];
@@ -135,6 +143,7 @@ export function selectTopBuyDecisionsForScan(
   const { eligible, skipped } = filterBuyDecisionsByQuality(decisions, {
     minBuySignalCount: options.minBuySignalCount,
     requireStrongSector: options.requireStrongSector,
+    sectorBoardReady: options.sectorBoardReady,
   });
   const ranked = rankBuyDecisionsByStrength(eligible);
   const slotsToFill = remainingPositionSlots(

@@ -52,7 +52,10 @@ export default function SectorPerformanceChart({
   const fetchSectors = useCallback(async () => {
     setError(null);
     try {
-      const res = await fetch("/api/market/sectors?timeframe=1d");
+      const { marketAuthHeaders } = await import("@/lib/market-data/fetch-quote-client");
+      const res = await fetch("/api/market/sectors?timeframe=1d", {
+        headers: await marketAuthHeaders(),
+      });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Failed to load sectors");
       setData(json);

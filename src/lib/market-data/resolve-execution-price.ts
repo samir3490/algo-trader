@@ -1,4 +1,8 @@
-import { fetchYahooQuote } from "@/lib/market-data/yahoo";
+import type { DhanCredentials } from "@/lib/brokers/dhan/client";
+import {
+  resolveLiveQuote,
+  type KiteCreds,
+} from "@/lib/market-data/resolve-live-quote";
 
 /** Max % gap between signal/bar hint and live quote before we trust live only. */
 export const MAX_EXECUTION_HINT_DEVIATION_PCT = 8;
@@ -29,9 +33,18 @@ export async function resolvePaperExecutionPrice(
   symbol: string,
   exchange: string,
   hintPrice?: number,
-  options?: { requireLive?: boolean }
+  options?: {
+    requireLive?: boolean;
+    dhan?: DhanCredentials | null;
+    kite?: KiteCreds | null;
+  }
 ): Promise<ResolvedExecutionPrice | null> {
-  const quote = await fetchYahooQuote(symbol, exchange);
+  const quote = await resolveLiveQuote(
+    symbol,
+    exchange,
+    options?.kite,
+    options?.dhan
+  );
   const livePrice =
     quote?.lastPrice && quote.lastPrice > 0 ? quote.lastPrice : undefined;
 

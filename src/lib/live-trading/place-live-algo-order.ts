@@ -335,6 +335,7 @@ async function placeOnOneBroker(
             `Algo live ${input.side} · ${brokerLabel}`,
           entryPrice: sellEntryPrice > 0 ? sellEntryPrice : undefined,
           netPnl: sellNetPnl,
+          broker,
         })
       );
     } catch (persistErr) {

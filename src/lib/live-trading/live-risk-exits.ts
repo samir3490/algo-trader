@@ -17,7 +17,10 @@ import {
 import { loadLiveBook } from "@/lib/live-trading/live-book";
 import { placeLiveAlgoOrder } from "@/lib/live-trading/place-live-algo-order";
 import { isLiveRuleOn } from "@/lib/settings/live-rules";
-import { fetchYahooQuote } from "@/lib/market-data/yahoo";
+import type { DhanCredentials } from "@/lib/brokers/dhan/client";
+import { loadDhanQuoteCreds } from "@/lib/market-data/dhan-quote-creds";
+import { prefetchDhanQuotes } from "@/lib/market-data/dhan-quotes";
+import { resolveLiveQuote } from "@/lib/market-data/resolve-live-quote";
 import { fetchYahooHistory } from "@/lib/market-data/history";
 import { syncCorporateActions } from "@/lib/corporate-actions/sync";
 import { dayChangePercent } from "@/lib/corporate-actions/detect";
@@ -81,17 +84,20 @@ async function saveAlgoPeaks(
   );
 }
 
-async function refreshLotLtp(lot: BrokerLot): Promise<BrokerLot> {
-  if (lot.ltp > 0) return lot;
+async function refreshLotLtp(
+  lot: BrokerLot,
+  dhan?: DhanCredentials | null
+): Promise<BrokerLot> {
   try {
-    const q = await fetchYahooQuote(lot.symbol, lot.exchange);
+    const q = await resolveLiveQuote(lot.symbol, lot.exchange, null, dhan);
     if (q?.lastPrice && q.lastPrice > 0) {
       return { ...lot, ltp: q.lastPrice };
     }
   } catch {
-    /* keep avg */
+    /* keep broker or average price */
   }
-  return { ...lot, ltp: lot.ltp > 0 ? lot.ltp : lot.avgPrice };
+  if (lot.ltp > 0) return lot;
+  return { ...lot, ltp: lot.avgPrice };
 }
 
 /**
@@ -119,6 +125,7 @@ export async function applyLiveRiskExits(
     return { exits, skips, peaksUpdated: 0 };
   }
 
+  const dhanQuotes = await loadDhanQuoteCreds(userId);
   const book = await loadLiveBook(db, userId);
   if (!book.ok) {
     skips.push({
@@ -214,6 +221,11 @@ export async function applyLiveRiskExits(
     }
   }
 
+  await prefetchDhanQuotes(
+    dhanQuotes,
+    [...openSymbols].map((symbol) => ({ symbol, exchange: "NSE" }))
+  );
+
   for (const sym of openSymbols) {
     if (already.has(sym)) continue;
 
@@ -226,7 +238,7 @@ export async function applyLiveRiskExits(
       continue;
     }
 
-    let priced = await refreshLotLtp(lot);
+    let priced = await refreshLotLtp(lot, dhanQuotes);
     let prevPeak = peaks[sym] ?? priced.avgPrice;
     // Recover missed highs when peak never left avg (same bug class as paper).
     if (
@@ -264,7 +276,12 @@ export async function applyLiveRiskExits(
 
     if (dayChangeBySymbol[sym] == null && priced.ltp > 0) {
       try {
-        const q = await fetchYahooQuote(priced.symbol, priced.exchange);
+        const q = await resolveLiveQuote(
+          priced.symbol,
+          priced.exchange,
+          null,
+          dhanQuotes
+        );
         if (q?.close && q.lastPrice) {
           dayChangeBySymbol[sym] = dayChangePercent(q.close, q.lastPrice);
         }

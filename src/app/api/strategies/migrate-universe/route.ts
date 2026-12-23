@@ -8,7 +8,7 @@ import { normalizeAppSettings } from "@/lib/settings/normalize-settings";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
-/** Replace all active strategies with one Nifty 50 universe scanner per strategy type. */
+/** Replace all active strategies with one NSE EQ universe scanner per strategy type. */
 export async function POST(request: NextRequest) {
   if (!isFirebaseAdminConfigured()) {
     return NextResponse.json(
@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
   const items = buildNifty50UniverseStrategies({
     mode: body.mode ?? "paper",
     timeframe: body.timeframe ?? "Day",
-    universe: "nifty50",
+    universe: "nse",
   });
 
   await db.doc(`users/${uid}/data/strategies`).set(
@@ -98,6 +98,6 @@ export async function POST(request: NextRequest) {
     ok: true,
     previousCount,
     count: items.length,
-    message: `Replaced ${previousCount} strategies with ${items.length} Nifty 50 universe scanners.`,
+    message: `Replaced ${previousCount} strategies with ${items.length} NSE EQ universe scanners.`,
   });
 }

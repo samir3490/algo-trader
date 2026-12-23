@@ -4,6 +4,7 @@ import type { ActiveStrategy } from "@/lib/firebase";
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
+  type OrderRecord,
   type PaperTrade,
   type PaperTradingState,
 } from "@/lib/firebase";
@@ -64,6 +65,7 @@ import { isLiveRuleOn } from "@/lib/settings/live-rules";
 import { resolveRebuyGate } from "@/lib/settings/rebuy-gate";
 import { placeLiveAlgoOrder } from "@/lib/live-trading/place-live-algo-order";
 import { applyLiveRiskExits } from "@/lib/live-trading/live-risk-exits";
+import { firestoreLiveOrdersToPaperTrades } from "@/lib/live-trading/live-order-record";
 import { isLiveTradingEnabled } from "@/lib/core/config";
 import { todayDateKeyIST } from "@/lib/portfolio/compute-portfolio";
 import {
@@ -71,7 +73,11 @@ import {
   pruneShortlistDayRollups,
   type ShortlistDayRollup,
 } from "@/lib/export/weekly-shortlist";
-import { buildNifty50UniverseStrategies } from "@/lib/universe/default-strategies";
+import {
+  buildNifty50UniverseStrategies,
+  widenScannerToNseEq,
+} from "@/lib/universe/default-strategies";
+import { ensureNseEquityUniverse } from "@/lib/universe/nse-equity-list";
 import { STRATEGY_DEFINITIONS } from "@/lib/strategies/definitions";
 import {
   ensurePaperTradingBalance,
@@ -92,6 +98,7 @@ import { nowISTDateTimeString } from "@/lib/utils";
 import {
   applyPostSellRebuyLocks,
   canExecuteStrategyTrade,
+  extendCooldownFromSells,
   pruneSymbolLocksForToday,
 } from "@/lib/strategies/portfolio-gate";
 import { tradeExecutedAtMs } from "@/lib/paper-trades/normalize";
@@ -124,12 +131,14 @@ import {
   shouldSendEmailCategory,
   useScanDigestEmail,
 } from "@/lib/email/notify-policy";
-import { fetchYahooQuote } from "@/lib/market-data/yahoo";
+import type { DhanCredentials } from "@/lib/brokers/dhan/client";
+import { loadDhanQuoteCreds } from "@/lib/market-data/dhan-quote-creds";
+import { prefetchDhanQuotes } from "@/lib/market-data/dhan-quotes";
+import { resolveLiveQuote } from "@/lib/market-data/resolve-live-quote";
 import {
   resolvePaperExecutionPrice,
   MAX_EXECUTION_HINT_DEVIATION_PCT,
 } from "@/lib/market-data/resolve-execution-price";
-import type { OrderRecord } from "@/lib/firebase";
 import {
   mergePaperFills,
   normalizePaperTrades,
@@ -189,20 +198,25 @@ function pruneDedupeKeys(keys: string[]): string[] {
 }
 
 async function refreshPaperHoldingsLtp(
-  holdings: PaperTradingState["holdings"]
+  holdings: PaperTradingState["holdings"],
+  dhan?: DhanCredentials | null
 ): Promise<{
   holdings: NonNullable<PaperTradingState["holdings"]>;
   /** Max of LTP and session day-high — used to ratchet peakPrice. */
   peakHintByKey: Record<string, number>;
 }> {
   if (!holdings?.length) return { holdings: [], peakHintByKey: {} };
+  await prefetchDhanQuotes(
+    dhan,
+    holdings.map((h) => ({ symbol: h.symbol, exchange: h.exchange || "NSE" }))
+  );
   const updated = [];
   const peakHintByKey: Record<string, number> = {};
   for (const h of holdings) {
     let ltp = h.ltp > 0 ? h.ltp : h.avgPrice;
     let peakHint = ltp;
     try {
-      const q = await fetchYahooQuote(h.symbol, h.exchange || "NSE");
+      const q = await resolveLiveQuote(h.symbol, h.exchange || "NSE", null, dhan);
       if (q?.lastPrice && q.lastPrice > 0) ltp = q.lastPrice;
       const dayHigh = q?.high && q.high > 0 ? q.high : 0;
       peakHint = Math.max(ltp, dayHigh);
@@ -282,6 +296,31 @@ async function loadRecentOrders(
     return snap.docs.map((d) => d.data() as OrderRecord);
   } catch {
     return [];
+  }
+}
+
+async function loadRecentLiveOrders(
+  db: Firestore,
+  userId: string,
+  fallback: OrderRecord[],
+  max = PAPER_TRADE_HISTORY_LIMIT
+): Promise<OrderRecord[]> {
+  const isLive = (order: OrderRecord) => {
+    const mode = String(order.mode || "").toUpperCase();
+    if (mode === "LIVE") return true;
+    if (mode === "PAPER") return false;
+    return Boolean(order.id?.startsWith("live-"));
+  };
+  try {
+    const snap = await db
+      .collection(`users/${userId}/orders`)
+      .where("mode", "==", "LIVE")
+      .orderBy("createdAt", "desc")
+      .limit(max)
+      .get();
+    return snap.docs.map((d) => ({ ...(d.data() as OrderRecord), id: d.id }));
+  } catch {
+    return fallback.filter(isLive);
   }
 }
 
@@ -470,31 +509,68 @@ async function loadRunnerMeta(db: Firestore, userId: string) {
 async function ensureRunningUniverseStrategies(
   db: Firestore,
   userId: string,
-  items: ActiveStrategy[]
+  items: ActiveStrategy[],
+  options: { paper: boolean; live: boolean }
 ): Promise<ActiveStrategy[]> {
-  const paperRunning = items.filter(
-    (s) => s.status === "running" && resolveStrategyMode(s) === "paper"
-  );
-  const universeCount = paperRunning.filter(
-    (s) => Boolean(s.universe) || (s.symbols?.length ?? 0) >= 20
+  await ensureNseEquityUniverse();
+  const widened = items.map((strategy) => {
+    if (strategy.status !== "running") return strategy;
+    const mode = resolveStrategyMode(strategy);
+    if (mode === "paper" && !options.paper) return strategy;
+    if (mode === "live" && !options.live) return strategy;
+    return widenScannerToNseEq(strategy);
+  });
+  const widenedCount = widened.filter(
+    (strategy, index) => strategy !== items[index]
   ).length;
 
-  // Cron was scanning only 1–2 strategies → zero BUY signals. Keep a full
-  // Nifty 50 universe set so ranked shortlists actually form.
-  if (
-    paperRunning.length >= STRATEGY_DEFINITIONS.length &&
-    universeCount >= Math.min(8, STRATEGY_DEFINITIONS.length)
-  ) {
+  const paperRunning = widened.filter(
+    (s) => s.status === "running" && resolveStrategyMode(s) === "paper"
+  );
+  const liveRunning = widened.filter(
+    (s) => s.status === "running" && resolveStrategyMode(s) === "live"
+  );
+  const paperUniverseCount = paperRunning.filter(
+    (s) => s.universe === "nse" || (s.symbols?.length ?? 0) >= 20
+  ).length;
+  const liveUniverseCount = liveRunning.filter(
+    (s) => s.universe === "nse" || (s.symbols?.length ?? 0) >= 20
+  ).length;
+
+  const paperReady =
+    !options.paper ||
+    (paperRunning.length >= STRATEGY_DEFINITIONS.length &&
+      paperUniverseCount >= Math.min(8, STRATEGY_DEFINITIONS.length));
+  const liveReady =
+    !options.live ||
+    liveUniverseCount >= Math.min(8, STRATEGY_DEFINITIONS.length);
+
+  if (paperReady && liveReady && widenedCount === 0) {
     return items;
   }
 
-  const seeded = buildNifty50UniverseStrategies({
-    mode: "paper",
-    timeframe: "Day",
-    universe: "nifty50",
-  });
-  const live = items.filter((s) => resolveStrategyMode(s) === "live");
-  const next = [...seeded, ...live];
+  let next = widened;
+  if (!paperReady) {
+    next = [
+      ...buildNifty50UniverseStrategies({
+        mode: "paper",
+        timeframe: "Day",
+        universe: "nse",
+      }),
+      ...next.filter((s) => resolveStrategyMode(s) === "live"),
+    ];
+  }
+  if (!liveReady) {
+    next = [
+      ...next,
+      ...buildNifty50UniverseStrategies({
+        mode: "live",
+        timeframe: "Day",
+        universe: "nse",
+      }),
+    ];
+  }
+
   await db.doc(`users/${userId}/data/strategies`).set(
     {
       items: next,
@@ -505,7 +581,10 @@ async function ensureRunningUniverseStrategies(
   );
   writeSystemLog("INFO", "StrategyScan", "auto_seeded_universe", {
     previousPaperRunning: paperRunning.length,
-    seeded: seeded.length,
+    previousLiveRunning: liveRunning.length,
+    seeded: next.length,
+    widened: widenedCount,
+    universe: "nse",
   });
   return next;
 }
@@ -515,6 +594,7 @@ export async function runStrategiesForUser(
   options?: { invokedBy?: "cron" | "manual" }
 ): Promise<UserRunResult> {
   const db = getAdminFirestore();
+  const dhanQuotes = await loadDhanQuoteCreds(userId);
 
   const strategiesSnap = await db.doc(`users/${userId}/data/strategies`).get();
   if (!strategiesSnap.exists) {
@@ -525,8 +605,15 @@ export async function runStrategiesForUser(
     (s) => ({ ...s, mode: resolveStrategyMode(s) })
   );
   const userSettingsEarly = await loadUserSettings(db, userId);
-  if (isPaperRuleOn(userSettingsEarly, "ruleAutoSeedUniverse")) {
-    items = await ensureRunningUniverseStrategies(db, userId, items);
+  const paperAutoSeed = isPaperRuleOn(userSettingsEarly, "ruleAutoSeedUniverse");
+  const liveAutoSeed = isLiveRuleOn(userSettingsEarly, "liveRuleAutoSeedUniverse");
+  if (paperAutoSeed || liveAutoSeed) {
+    items = await ensureRunningUniverseStrategies(db, userId, items, {
+      paper: paperAutoSeed,
+      live: liveAutoSeed,
+    });
+  } else {
+    await ensureNseEquityUniverse();
   }
   const running = items.filter((s) => s.status === "running");
   if (running.length === 0) {
@@ -565,7 +652,10 @@ export async function runStrategiesForUser(
   }
 
   let sectorBias: SectorBiasContext | null = null;
-  if (isPaperRuleOn(userSettings, "rulePreferStrongSectors")) {
+  if (
+    isPaperRuleOn(userSettings, "rulePreferStrongSectors") ||
+    isLiveRuleOn(userSettings, "liveRulePreferStrongSectors")
+  ) {
     try {
       const sectorPayload = await fetchSectorPerformance("1d", {
         includeDrivers: false,
@@ -599,6 +689,7 @@ export async function runStrategiesForUser(
 
   const { scanned, signals: rawSignals } = await scanStrategiesForSignals(payload, {
     atrPeriod: userSettings.atrPeriod ?? 14,
+    dhan: dhanQuotes,
   });
   const {
     emailDedupeKeys: existingEmailKeys,
@@ -722,6 +813,12 @@ export async function runStrategiesForUser(
     loadPaperState(db, userId),
     loadRecentOrders(db, userId),
   ]);
+  const recentLiveOrders = await loadRecentLiveOrders(
+    db,
+    userId,
+    recentOrders
+  );
+  const liveRebuyTrades = firestoreLiveOrdersToPaperTrades(recentLiveOrders);
   const booksBefore = paperHoldingsSignature(ensurePositions(loadedPaper));
   let paperState = prunePaperStateForScan(
     ensurePaperTradingBalance(ensurePositions(loadedPaper), userSettings),
@@ -730,7 +827,7 @@ export async function runStrategiesForUser(
   const booksRepaired = booksBefore !== paperHoldingsSignature(paperState);
   let peaksRatcheted = false;
   if (paperState.holdings?.length) {
-    const refreshed = await refreshPaperHoldingsLtp(paperState.holdings);
+    const refreshed = await refreshPaperHoldingsLtp(paperState.holdings, dhanQuotes);
     paperState = {
       ...paperState,
       holdings: refreshed.holdings,
@@ -790,6 +887,23 @@ export async function runStrategiesForUser(
   // Must persist peak ratchets — otherwise trail always uses entry as peak and never exits winners.
   if (tradesChanged || booksRepaired || cashRepaired || peaksRatcheted) {
     await persistPaperState(db, userId, paperState, recentOrders);
+  }
+
+  // A sell from earlier in the week must still block rebuy even when the
+  // previously saved 4-hour cooldown has already expired.
+  if (!paperRebuy.clearLocks) {
+    extendCooldownFromSells(
+      paperState.trades ?? [],
+      symbolCooldownUntil,
+      paperRebuy.rebuyCooldownMinutes
+    );
+  }
+  if (!liveRebuy.clearLocks) {
+    extendCooldownFromSells(
+      liveRebuyTrades,
+      symbolCooldownUntil,
+      liveRebuy.rebuyCooldownMinutes
+    );
   }
 
   // Corporate actions (bonus/split): adjust paper qty/cost/peaks using calendar,
@@ -1150,8 +1264,8 @@ export async function runStrategiesForUser(
     openPositionCount,
     maxPositions,
     minBuySignalCount,
-    // Fail closed: when the rule is on, unknown / missing sector data does not fill slots.
     requireStrongSector: preferStrongSectors,
+    sectorBoardReady: sectorBias != null,
   });
 
   diagnostics.buyDecisions = rankedQueue.length;
@@ -1255,7 +1369,7 @@ export async function runStrategiesForUser(
       baseDecision.symbol,
       exchange,
       price,
-      { requireLive: false }
+      { requireLive: false, dhan: dhanQuotes }
     );
     if (!resolvedPrice || resolvedPrice.price <= 0) {
       bumpReason(diagnostics.skipReasons, "Could not resolve market price");
@@ -1496,6 +1610,7 @@ export async function runStrategiesForUser(
         maxPositions: liveMaxPositions,
         minBuySignalCount: liveMinBuySignals,
         requireStrongSector: livePreferStrong,
+        sectorBoardReady: sectorBias != null,
       });
 
       const liveSummary = `Live algo slots ${liveSelect.slotsToFill} · open ${liveBook.openCount}/${liveMaxPositions} · algo deployed ₹${Math.round(liveBook.deployed)} · trades today ${liveBook.tradesToday}`;
@@ -1581,11 +1696,12 @@ export async function runStrategiesForUser(
           decision.symbol,
           exchange,
           {
-            // Empty books: live open check is liveOpen above; we only reuse
-            // paper sell/cooldown history so paper exits don't become live entries.
+            // Empty books: live open check is liveOpen above. Paper sells still
+            // block a live rebuy, and live sells are included so a live-only
+            // exit keeps the one-week cooldown.
             holdings: [],
             positions: [],
-            trades: paperState.trades ?? [],
+            trades: [...(paperState.trades ?? []), ...liveRebuyTrades],
             settings: {
               ...cronSettings,
               noSameDayRebuyAfterSell: liveRebuy.noSameDayRebuyAfterSell,
@@ -1777,7 +1893,7 @@ export async function runStrategiesForUser(
         baseDecision.symbol,
         exchange,
         price,
-        { requireLive: true }
+        { requireLive: true, dhan: dhanQuotes }
       );
       if (!resolvedPrice) {
         bumpReason(diagnostics.skipReasons, "Could not resolve live market price");

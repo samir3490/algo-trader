@@ -1,7 +1,13 @@
 import type { OHLC } from "@/types";
-import { fetchYahooHistory, type ChartTimeframe } from "@/lib/market-data/history";
+import {
+  fetchYahooHistory,
+  prefetchYahooHistory,
+  type ChartTimeframe,
+} from "@/lib/market-data/history";
+import { ensureNseEquityUniverse } from "@/lib/universe/nse-equity-list";
 import { computeATR } from "@/lib/market-data/atr";
-import { resolvePaperExecutionPrice } from "@/lib/market-data/resolve-execution-price";
+import type { DhanCredentials } from "@/lib/brokers/dhan/client";
+import { peekDhanQuote, prefetchDhanQuotes } from "@/lib/market-data/dhan-quotes";
 import { evaluateStrategyByType } from "@/lib/strategies/evaluate-by-type";
 import { inferStrategyType, type StrategyType } from "@/lib/strategies/definitions";
 import { resolveStrategyScanSymbols } from "@/lib/universe/scan-expand";
@@ -17,7 +23,7 @@ export interface StrategyScanInput {
   params: Record<string, number>;
   type?: StrategyType;
   symbols?: string[];
-  universe?: "nifty50" | "banknifty" | "top100" | "custom";
+  universe?: "nifty50" | "banknifty" | "top100" | "nse" | "custom";
   universeTopN?: number;
 }
 
@@ -35,12 +41,30 @@ export interface ScanSignal {
 
 export async function scanStrategiesForSignals(
   strategies: StrategyScanInput[],
-  options?: { atrPeriod?: number }
+  options?: { atrPeriod?: number; dhan?: DhanCredentials | null }
 ): Promise<{ scanned: number; signals: ScanSignal[] }> {
   const running = strategies.filter((s) => s.status === "running");
   const results: ScanSignal[] = [];
   const historyCache = new Map<string, OHLC[]>();
   const atrPeriod = options?.atrPeriod ?? 14;
+  if (running.some((strat) => strat.universe === "nse")) {
+    await ensureNseEquityUniverse();
+  }
+  const quoteSymbols: Array<{ symbol: string; exchange: string }> = [];
+  const historyByTimeframe = new Map<ChartTimeframe, Array<{ symbol: string; exchange: string }>>();
+  for (const strat of running) {
+    const tf = (strat.timeframe || "Day") as ChartTimeframe;
+    const bucket = historyByTimeframe.get(tf) ?? [];
+    for (const sym of resolveStrategyScanSymbols(strat)) {
+      quoteSymbols.push({ symbol: sym, exchange: strat.exchange || "NSE" });
+      bucket.push({ symbol: sym, exchange: strat.exchange || "NSE" });
+    }
+    historyByTimeframe.set(tf, bucket);
+  }
+  await prefetchDhanQuotes(options?.dhan, quoteSymbols);
+  for (const [tf, symbols] of historyByTimeframe) {
+    await prefetchYahooHistory(symbols, tf);
+  }
 
   for (const strat of running) {
     const type = strat.type ?? inferStrategyType(strat.name);
@@ -60,16 +84,11 @@ export async function scanStrategiesForSignals(
       const signal = evaluateStrategyByType(type, bars, strat.params ?? {}, sym);
       if (!signal || signal.action === "HOLD") continue;
 
-      // Prefer live quote, but never drop a signal if Yahoo quote fails —
-      // execution path re-resolves price before fill.
-      const resolved = await resolvePaperExecutionPrice(
-        sym,
-        strat.exchange || "NSE",
-        signal.price,
-        { requireLive: false }
-      );
+      // Use the prefetched Dhan quote when it is already cached.
+      // Execution re-resolves the live price before the fill.
+      const cachedQuote = peekDhanQuote(sym, strat.exchange || "NSE");
       const price =
-        resolved?.price && resolved.price > 0 ? resolved.price : signal.price;
+        cachedQuote?.ltp && cachedQuote.ltp > 0 ? cachedQuote.ltp : signal.price;
       if (!Number.isFinite(price) || price <= 0) continue;
 
       const atr = computeATR(bars, atrPeriod) ?? undefined;

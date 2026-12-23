@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { KiteConnect } from "kiteconnect";
 import { enrichHoldingRow } from "@/lib/market-data/enrich-holdings";
+import { loadDhanQuoteCredsFromRequest } from "@/lib/market-data/dhan-quote-creds";
+import { prefetchDhanQuotes } from "@/lib/market-data/dhan-quotes";
 import {
   jsonWithOptionalHeal,
   withKiteCredsRetry,
@@ -8,6 +10,7 @@ import {
 
 export async function GET(request: NextRequest) {
   const accountId = request.nextUrl.searchParams.get("accountId");
+  const dhanCreds = await loadDhanQuoteCredsFromRequest(request);
   const result = await withKiteCredsRetry(request, accountId, async (creds) => {
     const kite = new KiteConnect({ api_key: creds.apiKey });
     kite.setAccessToken(creds.accessToken);
@@ -16,6 +19,13 @@ export async function GET(request: NextRequest) {
       apiKey: creds.apiKey,
       accessToken: creds.accessToken,
     };
+    await prefetchDhanQuotes(
+      dhanCreds,
+      (rawHoldings || []).map((h: Record<string, unknown>) => ({
+        symbol: String(h.tradingsymbol || ""),
+        exchange: String(h.exchange || "NSE"),
+      }))
+    );
 
     const holdings = (
       await Promise.all(
@@ -33,7 +43,9 @@ export async function GET(request: NextRequest) {
               close_price: Number(h.close_price) || 0,
               day_change_percentage: Number(h.day_change_percentage) || 0,
             },
-            kiteCreds
+            kiteCreds,
+            undefined,
+            dhanCreds
           );
         })
       )

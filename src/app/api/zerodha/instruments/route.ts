@@ -1,39 +1,38 @@
 import { NextRequest, NextResponse } from "next/server";
-import { NSE_INSTRUMENTS, type Instrument } from "@/lib/instruments";
+import {
+  ensureNseEquityUniverse,
+  getNseEqInstruments,
+} from "@/lib/universe/nse-equity-list";
 
 const MAX_RESULTS = 20;
-
-function deduplicateInstruments(instruments: Instrument[]): Instrument[] {
-  const seen = new Set<string>();
-  return instruments.filter((inst) => {
-    const key = `${inst.exchange}:${inst.symbol}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-const INSTRUMENTS = deduplicateInstruments(NSE_INSTRUMENTS);
 
 export async function GET(request: NextRequest) {
   const search = request.nextUrl.searchParams.get("search")?.trim().toUpperCase() || "";
   const exchange = request.nextUrl.searchParams.get("exchange")?.toUpperCase() as "NSE" | "BSE" | null;
 
-  let filtered = INSTRUMENTS;
-
-  if (exchange) {
-    filtered = filtered.filter((i) => i.exchange === exchange);
+  if (exchange === "BSE") {
+    return NextResponse.json([]);
   }
+
+  await ensureNseEquityUniverse();
+  const instruments = getNseEqInstruments();
 
   if (!search) {
-    return NextResponse.json(filtered.slice(0, MAX_RESULTS));
+    return NextResponse.json(
+      instruments.slice(0, MAX_RESULTS).map((inst) => ({
+        tradingsymbol: inst.symbol,
+        name: inst.name,
+        exchange: "NSE",
+        instrument_type: "EQ",
+      }))
+    );
   }
 
-  const exactSymbol: Instrument[] = [];
-  const startsWithSymbol: Instrument[] = [];
-  const containsInName: Instrument[] = [];
+  const exactSymbol: typeof instruments = [];
+  const startsWithSymbol: typeof instruments = [];
+  const containsInName: typeof instruments = [];
 
-  for (const inst of filtered) {
+  for (const inst of instruments) {
     const sym = inst.symbol.toUpperCase();
     const name = inst.name.toUpperCase();
 
@@ -47,13 +46,12 @@ export async function GET(request: NextRequest) {
   }
 
   const results = [...exactSymbol, ...startsWithSymbol, ...containsInName].slice(0, MAX_RESULTS);
-
-  const mapped = results.map((inst) => ({
-    tradingsymbol: inst.symbol,
-    name: inst.name,
-    exchange: inst.exchange,
-    instrument_type: "EQ",
-  }));
-
-  return NextResponse.json(mapped);
+  return NextResponse.json(
+    results.map((inst) => ({
+      tradingsymbol: inst.symbol,
+      name: inst.name,
+      exchange: "NSE",
+      instrument_type: "EQ",
+    }))
+  );
 }

@@ -23,6 +23,7 @@ export function buildLiveOrderRecord(input: {
   time?: string;
   entryPrice?: number;
   netPnl?: number;
+  broker?: "dhan" | "zerodha";
 }): OrderRecord {
   const now = input.time?.trim() || new Date().toISOString();
   const date = new Date(now).toLocaleDateString("en-CA", { timeZone: IST });
@@ -50,6 +51,9 @@ export function buildLiveOrderRecord(input: {
       : {}),
     ...(typeof input.netPnl === "number" && Number.isFinite(input.netPnl)
       ? { netPnl: input.netPnl }
+      : {}),
+    ...(input.broker === "dhan" || input.broker === "zerodha"
+      ? { broker: input.broker }
       : {}),
   };
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   applyPostSellRebuyLocks,
   canExecuteStrategyTrade,
+  extendCooldownFromSells,
 } from "./portfolio-gate";
 import { DEFAULT_SETTINGS } from "@/lib/firebase";
 import type { PaperTrade } from "@/lib/firebase";
@@ -17,8 +18,13 @@ const strictSettings = {
   minHoldMinutesBeforeSell: 60,
 };
 
-/** Simple paper defaults — no day locks / cooldowns. */
-const simpleSettings = { ...DEFAULT_SETTINGS };
+/** Simple paper mode — no day locks / cooldowns. */
+const simpleSettings = {
+  ...DEFAULT_SETTINGS,
+  rebuyCooldownMinutes: 0,
+  noSameDayRebuyAfterSell: false,
+  maxRoundTripsPerSymbolPerDay: 0,
+};
 const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 describe("canExecuteStrategyTrade", () => {
@@ -300,6 +306,40 @@ describe("applyPostSellRebuyLocks", () => {
     });
     assert.equal(gate.allowed, false);
     assert.match(gate.reason ?? "", /locked|Cooldown/i);
+  });
+
+  it("blocks rebuy for one week after a sell two days ago", () => {
+    const soldAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    const trades: PaperTrade[] = [
+      {
+        id: "week-1",
+        time: soldAt,
+        executedAt: soldAt,
+        symbol: "INFY",
+        exchange: "NSE",
+        side: "SELL",
+        qty: 1,
+        price: 1400,
+        date: soldAt.slice(0, 10),
+      },
+    ];
+    const weekSettings = {
+      ...strictSettings,
+      rebuyCooldownMinutes: 10080,
+      noSameDayRebuyAfterSell: true,
+    };
+    const blocked = canExecuteStrategyTrade("BUY", "INFY", "NSE", {
+      holdings: [],
+      trades,
+      settings: weekSettings,
+      soldThisRun: new Set(),
+    });
+    assert.equal(blocked.allowed, false);
+    assert.match(blocked.reason ?? "", /cooldown/i);
+
+    const symbolCooldownUntil: Record<string, number> = {};
+    extendCooldownFromSells(trades, symbolCooldownUntil, 10080);
+    assert.ok((symbolCooldownUntil["INFY:NSE"] ?? 0) > Date.now());
   });
 
   it("skips day lock when cooldown minutes are zero", () => {

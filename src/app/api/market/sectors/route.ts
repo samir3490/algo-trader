@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { loadDhanQuoteCredsFromRequest } from "@/lib/market-data/dhan-quote-creds";
 import {
   fetchSectorPerformance,
   type SectorTimeframe,
@@ -14,7 +15,8 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const data = await fetchSectorPerformance(raw as SectorTimeframe);
+    const dhan = await loadDhanQuoteCredsFromRequest(request);
+    const data = await fetchSectorPerformance(raw as SectorTimeframe, { dhan });
     return NextResponse.json(data);
   } catch (error: unknown) {
     const message =

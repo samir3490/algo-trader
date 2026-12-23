@@ -194,7 +194,10 @@ export default function OrdersPage() {
 
     let sectorBias: SectorBiasContext | null = null;
     try {
-      const sectorRes = await fetch("/api/market/sectors?timeframe=1d");
+      const { marketAuthHeaders } = await import("@/lib/market-data/fetch-quote-client");
+      const sectorRes = await fetch("/api/market/sectors?timeframe=1d", {
+        headers: await marketAuthHeaders(),
+      });
       if (sectorRes.ok) {
         const sectorData = await sectorRes.json();
         if (Array.isArray(sectorData?.sectors)) {

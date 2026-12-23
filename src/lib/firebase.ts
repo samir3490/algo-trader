@@ -440,7 +440,7 @@ export interface AppSettings {
   minBuySignals: number;
   /** Min distinct strategy BUY signals required for a live entry (default 1). */
   liveMinBuySignals: number;
-  /** Minutes before same symbol can be bought after a sell (default 4h). */
+  /** Minutes before same symbol can be bought after a sell (default 1 week). */
   rebuyCooldownMinutes: number;
   /** Max complete buy→sell cycles per symbol per day. */
   maxRoundTripsPerSymbolPerDay: number;
@@ -573,7 +573,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   liveStopLossPercent: 4,
   liveTakeProfitPercent: 5,
   liveMaxPositions: 10,
-  rebuyCooldownMinutes: 240,
+  rebuyCooldownMinutes: 10080,
   maxRoundTripsPerSymbolPerDay: 1,
   noSameDayRebuyAfterSell: true,
   minHoldMinutesBeforeSell: 0,
@@ -715,7 +715,7 @@ export interface ActiveStrategy {
   lastSignalReason?: string;
   /** Multi-symbol universe — scans all symbols on one instance. */
   symbols?: string[];
-  universe?: "nifty50" | "banknifty" | "top100" | "custom";
+  universe?: "nifty50" | "banknifty" | "top100" | "nse" | "custom";
   /** Keep top N BUY signals by confidence per universe scan (0 = all). */
   universeTopN?: number;
 }
@@ -814,6 +814,8 @@ export interface OrderRecord {
   entryPrice?: number;
   /** Realized P&L for SELL fills when FIFO history is incomplete. */
   netPnl?: number;
+  /** Live broker that placed this fill. Older rows may omit it. */
+  broker?: "dhan" | "zerodha";
 }
 
 export async function saveOrder(order: OrderRecord): Promise<void> {

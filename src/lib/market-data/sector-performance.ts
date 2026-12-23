@@ -1,3 +1,6 @@
+import type { DhanCredentials } from "@/lib/brokers/dhan/client";
+import { prefetchDhanQuotes } from "@/lib/market-data/dhan-quotes";
+import { resolveLiveQuote } from "@/lib/market-data/resolve-live-quote";
 import { fetchYahooQuote, type MarketQuoteResult } from "@/lib/market-data/yahoo";
 import { isMarketOpen } from "@/lib/utils";
 import { NIFTY_SECTORS, type SectorId } from "@/lib/universe/sectors";
@@ -53,7 +56,12 @@ async function mapConcurrent<T, R>(
   return results;
 }
 
-function toDriver(quote: MarketQuoteResult): SectorStockDriver {
+type DriverQuote = Pick<
+  MarketQuoteResult,
+  "symbol" | "changePercent" | "change" | "lastPrice" | "volume"
+>;
+
+function toDriver(quote: DriverQuote): SectorStockDriver {
   return {
     symbol: quote.symbol,
     changePercent: quote.changePercent,
@@ -63,7 +71,7 @@ function toDriver(quote: MarketQuoteResult): SectorStockDriver {
   };
 }
 
-function rankDrivers(quotes: MarketQuoteResult[]): {
+function rankDrivers(quotes: DriverQuote[]): {
   drivers: SectorStockDriver[];
   draggers: SectorStockDriver[];
 } {
@@ -82,10 +90,10 @@ function rankDrivers(quotes: MarketQuoteResult[]): {
 
 export async function fetchSectorPerformance(
   timeframe: SectorTimeframe = "1d",
-  options?: { includeDrivers?: boolean }
+  options?: { includeDrivers?: boolean; dhan?: DhanCredentials | null }
 ): Promise<SectorPerformancePayload> {
   const includeDrivers = options?.includeDrivers !== false;
-  const cacheKey = `${timeframe}:${includeDrivers ? "full" : "index"}`;
+  const cacheKey = `${timeframe}:${includeDrivers ? "full" : "index"}:${options?.dhan?.clientId || "yahoo"}`;
   const now = Date.now();
   const ttl = isMarketOpen() ? CACHE_TTL_OPEN_MS : CACHE_TTL_CLOSED_MS;
 
@@ -98,10 +106,14 @@ export async function fetchSectorPerformance(
     return { sector, quote };
   });
 
-  let quotesBySymbol = new Map<string, MarketQuoteResult>();
+  let quotesBySymbol = new Map<string, DriverQuote>();
   if (includeDrivers) {
+    await prefetchDhanQuotes(
+      options?.dhan,
+      TOP100_SYMBOLS.map((symbol) => ({ symbol, exchange: "NSE" }))
+    );
     const stockQuotes = await mapConcurrent(TOP100_SYMBOLS, async (symbol) => {
-      const quote = await fetchYahooQuote(symbol, "NSE");
+      const quote = await resolveLiveQuote(symbol, "NSE", null, options?.dhan);
       return { symbol, quote };
     });
     for (const { symbol, quote } of stockQuotes) {
@@ -120,7 +132,7 @@ export async function fetchSectorPerformance(
       const sectorSymbols = getSymbolsForSector(sector.id);
       const sectorStockQuotes = sectorSymbols
         .map((sym) => quotesBySymbol.get(sym))
-        .filter((q): q is MarketQuoteResult => q != null);
+        .filter((q): q is DriverQuote => q != null);
       ({ drivers, draggers } = rankDrivers(sectorStockQuotes));
     }
 

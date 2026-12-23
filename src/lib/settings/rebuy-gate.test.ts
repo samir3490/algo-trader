@@ -9,7 +9,8 @@ describe("resolveRebuyGate", () => {
     const live = resolveRebuyGate(DEFAULT_SETTINGS, "live");
     assert.equal(paper.clearLocks, false);
     assert.equal(paper.noSameDayRebuyAfterSell, true);
-    assert.equal(paper.rebuyCooldownMinutes, 240);
+    assert.equal(paper.rebuyCooldownMinutes, 10080);
+    assert.equal(live.rebuyCooldownMinutes, 10080);
     assert.equal(live.clearLocks, false);
     assert.equal(live.noSameDayRebuyAfterSell, true);
   });

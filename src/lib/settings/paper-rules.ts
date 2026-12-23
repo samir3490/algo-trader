@@ -44,7 +44,7 @@ export const PAPER_RULE_CATALOG: PaperRuleDefinition[] = [
     category: "Gates",
     label: "No same-day rebuy after sell",
     description:
-      "Paper only (Live has its own matching rule). On by default: after a sell, block same-symbol rebuy until tomorrow and keep cooldown / round-trip caps — edit minutes on Paper Trading. Off: clear paper rebuy & day locks each scan.",
+      "Paper only (Live has its own matching rule). On by default: after a sell, block the same share for the rebuy cooldown (1 week) and keep round-trip caps — edit minutes on Paper Trading. Off: clear paper rebuy & day locks each scan.",
     // Stored as ruleClearRebuyLocks (default off = enforce ban). UI inverts → shows ON.
     defaultOn: false,
     invertUi: true,
@@ -54,15 +54,15 @@ export const PAPER_RULE_CATALOG: PaperRuleDefinition[] = [
     category: "Ranking",
     label: "Strong sectors only for buys",
     description:
-      "Buys only names in today's leading Nifty sectors. Skips lagging and unknown sectors, and skips all buys if sector data fails to load. Turn off to allow any sector, ranked by signal count / confidence.",
+      "Buys names in today's leading Nifty sectors first. Skips lagging sectors. Names with no sector still pass and rank after strong sectors. Turn off to allow any sector, ranked by signal count / confidence.",
     defaultOn: true,
   },
   {
     key: "ruleAutoSeedUniverse",
     category: "Universe",
-    label: "Auto-seed Nifty 50 scanners",
+    label: "Auto-seed NSE EQ scanners",
     description:
-      "If too few universe strategies are running, replace paper strategies with the full Nifty 50 scanner set so BUY signals appear. Turn off to keep only the strategies you started.",
+      "If too few universe strategies are running, replace paper strategies with the NSE mainboard EQ scanner set. Existing Nifty 50 and Top 100 scanners are widened to that list. Turn off to keep only the strategies you started.",
     defaultOn: true,
   },
   {

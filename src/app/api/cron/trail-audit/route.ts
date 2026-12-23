@@ -21,7 +21,8 @@ import {
 } from "@/lib/risk/paper-risk-guard";
 import { DEFAULT_SETTINGS } from "@/lib/firebase";
 import { normalizeAppSettings } from "@/lib/settings/normalize-settings";
-import { fetchYahooQuote } from "@/lib/market-data/yahoo";
+import { loadDhanQuoteCreds } from "@/lib/market-data/dhan-quote-creds";
+import { resolveLiveQuote } from "@/lib/market-data/resolve-live-quote";
 import { fetchYahooHistory } from "@/lib/market-data/history";
 
 export const dynamic = "force-dynamic";
@@ -75,12 +76,18 @@ export async function GET(request: NextRequest) {
       );
       repairedCount = repaired.repaired;
       const byId = new Map(repaired.positions.map((p) => [p.id, p]));
-      // Refresh LTP from Yahoo so trail check uses live price vs recovered peak.
+      const dhanQuotes = await loadDhanQuoteCreds(userId);
+      // Refresh LTP so the trail check uses the latest price vs recovered peak.
       const withLtp: PaperPosition[] = [];
       for (const p of repaired.positions) {
         let ltp = p.ltp;
         try {
-          const q = await fetchYahooQuote(p.symbol, p.exchange || "NSE");
+          const q = await resolveLiveQuote(
+            p.symbol,
+            p.exchange || "NSE",
+            null,
+            dhanQuotes
+          );
           if (q?.lastPrice && q.lastPrice > 0) ltp = q.lastPrice;
         } catch {
           /* keep */
@@ -130,9 +137,14 @@ export async function GET(request: NextRequest) {
       const entry = pos.entryPrice;
       const storedPeak = pos.peakPrice ?? entry;
       const storedLtp = pos.ltp;
-      const yahoo = await fetchYahooQuote(pos.symbol, pos.exchange || "NSE");
-      const liveLtp = yahoo?.lastPrice ?? storedLtp;
-      const dayHigh = yahoo?.high && yahoo.high > 0 ? yahoo.high : liveLtp;
+      const liveQuote = await resolveLiveQuote(
+        pos.symbol,
+        pos.exchange || "NSE",
+        null,
+        await loadDhanQuoteCreds(userId)
+      );
+      const liveLtp = liveQuote?.lastPrice ?? storedLtp;
+      const dayHigh = liveQuote?.high && liveQuote.high > 0 ? liveQuote.high : liveLtp;
 
       let histHigh: number | null = null;
       if (pos.symbol.toUpperCase() === focus || isPeakStuckAtEntry(pos)) {

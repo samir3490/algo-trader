@@ -81,7 +81,7 @@ export const LIVE_RULE_CATALOG: LiveRuleDefinition[] = [
     category: "Gates",
     label: "No same-day rebuy after sell",
     description:
-      "Live only (Paper has its own matching rule). On by default: after a sell, block same-symbol live rebuy until tomorrow and keep cooldown. Off: clear live rebuy & day locks each scan.",
+      "Live only (Paper has its own matching rule). On by default: after a sell, block the same share for the rebuy cooldown (1 week). Off: clear live rebuy & day locks each scan.",
     defaultOn: paperDefault("ruleClearRebuyLocks"),
     paperKey: "ruleClearRebuyLocks",
     invertUi: true,
@@ -91,16 +91,16 @@ export const LIVE_RULE_CATALOG: LiveRuleDefinition[] = [
     category: "Ranking",
     label: "Strong sectors only for buys",
     description:
-      "Live buys only in leading Nifty sectors; skip when sector data is missing. Same default as paper.",
+      "Live buys prefer leading Nifty sectors and skip lagging sectors. Names with no sector still pass. Same default as paper.",
     defaultOn: paperDefault("rulePreferStrongSectors"),
     paperKey: "rulePreferStrongSectors",
   },
   {
     key: "liveRuleAutoSeedUniverse",
     category: "Universe",
-    label: "Auto-seed Nifty 50 scanners",
+    label: "Auto-seed NSE EQ scanners",
     description:
-      "Same idea as paper: keep the shared scanner universe seeded so live signals appear.",
+      "Same idea as paper: keep live scanners on the NSE mainboard EQ list so live signals are not limited to Nifty 50 or Top 100.",
     defaultOn: paperDefault("ruleAutoSeedUniverse"),
     paperKey: "ruleAutoSeedUniverse",
   },

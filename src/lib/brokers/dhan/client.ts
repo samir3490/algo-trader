@@ -223,6 +223,50 @@ export async function dhanListOrders(
   return out;
 }
 
+function istDateKey(date: Date): string {
+  return date.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+}
+
+function tradeRows(data: unknown): Record<string, unknown>[] {
+  if (Array.isArray(data)) return data as Record<string, unknown>[];
+  if (data && typeof data === "object") {
+    const nested = (data as { data?: unknown }).data;
+    if (Array.isArray(nested)) return nested as Record<string, unknown>[];
+  }
+  return [];
+}
+
+/**
+ * Order ids from Dhan trade history so older fills can be kept off the Zerodha list.
+ * Day order book alone only covers today.
+ */
+export async function dhanListTradeOrderIds(
+  creds: DhanCredentials,
+  lookbackDays = 90
+): Promise<string[]> {
+  const to = new Date();
+  const from = new Date(to.getTime() - Math.max(1, lookbackDays) * 24 * 60 * 60 * 1000);
+  const fromKey = istDateKey(from);
+  const toKey = istDateKey(to);
+  const ids = new Set<string>();
+
+  for (let page = 0; page < 12; page += 1) {
+    const res = await dhanFetch<unknown>(
+      creds,
+      `/trades/${fromKey}/${toKey}/${page}`
+    );
+    if (!res.ok) break;
+    const rows = tradeRows(res.data);
+    if (rows.length === 0) break;
+    for (const row of rows) {
+      const id = String(row.orderId || row.order_id || "").trim();
+      if (id) ids.add(id);
+    }
+  }
+
+  return [...ids];
+}
+
 export async function dhanGetHoldings(
   creds: DhanCredentials
 ): Promise<BrokerLotLike[]> {
@@ -380,6 +424,9 @@ export type DhanLiveQuote = {
   ltp: number;
   close: number;
   changePercent: number;
+  open: number;
+  high: number;
+  low: number;
 };
 
 function symbolExchangeKey(symbol: string, exchange?: string): string {
@@ -412,9 +459,12 @@ export function parseDhanMarketfeedQuotes(
       if (ltp <= 0) continue;
       const ohlc = (row.ohlc as Record<string, unknown> | undefined) || undefined;
       const close = num(ohlc?.close ?? row.close) || ltp;
+      const open = num(ohlc?.open) || ltp;
+      const high = num(ohlc?.high) || ltp;
+      const low = num(ohlc?.low) || ltp;
       const changePercent =
         close > 0 ? ((ltp - close) / close) * 100 : 0;
-      out.set(key, { ltp, close, changePercent });
+      out.set(key, { ltp, close, changePercent, open, high, low });
     }
   }
   return out;

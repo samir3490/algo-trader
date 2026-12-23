@@ -1,3 +1,4 @@
+import type { DhanCredentials } from "@/lib/brokers/dhan/client";
 import {
   resolveLiveQuote,
   type KiteCreds,
@@ -41,23 +42,31 @@ const CACHE_MS = 60_000;
 async function getMarketLtp(
   symbol: string,
   exchange: string,
-  kiteCreds?: KiteCreds | null
+  kiteCreds?: KiteCreds | null,
+  dhanCreds?: DhanCredentials | null
 ): Promise<{
   ltp: number;
   changePercent: number;
-  source: "zerodha" | "yahoo";
+  source: "dhan" | "zerodha" | "yahoo";
 } | null> {
   const key = `${exchange}:${symbol}`.toUpperCase();
   const cached = quoteCache.get(key);
-  if (cached && Date.now() - cached.ts < CACHE_MS) {
+  const cacheUsable =
+    cached &&
+    Date.now() - cached.ts < CACHE_MS &&
+    (!dhanCreds?.accessToken || cached.source === "dhan");
+  if (cached && cacheUsable) {
     return {
       ltp: cached.ltp,
       changePercent: cached.dayChange,
-      source: cached.source === "zerodha" ? "zerodha" : "yahoo",
+      source:
+        cached.source === "dhan" || cached.source === "zerodha"
+          ? cached.source
+          : "yahoo",
     };
   }
 
-  const quote = await resolveLiveQuote(symbol, exchange, kiteCreds);
+  const quote = await resolveLiveQuote(symbol, exchange, kiteCreds, dhanCreds);
   if (!quote?.lastPrice || quote.lastPrice <= 0) return null;
 
   quoteCache.set(key, {
@@ -77,7 +86,8 @@ async function getMarketLtp(
 export async function enrichHoldingRow(
   h: HoldingPriceInput & { day_change_percentage?: number },
   kiteCreds?: KiteCreds | null,
-  opts?: EnrichHoldingOptions
+  opts?: EnrichHoldingOptions,
+  dhanCreds?: DhanCredentials | null
 ): Promise<EnrichedHoldingRow> {
   const symbol = String(h.symbol || "").toUpperCase();
   const exchange = String(h.exchange || "NSE").toUpperCase();
@@ -96,13 +106,22 @@ export async function enrichHoldingRow(
     if (opts?.seedDayChangePercent != null) {
       dayChange = opts.seedDayChangePercent;
     }
-  } else if (brokerLtp > 0) {
+  } else if (dhanCreds?.accessToken) {
+    const dhanMarket = await getMarketLtp(symbol, exchange, kiteCreds, dhanCreds);
+    if (dhanMarket?.source === "dhan" && dhanMarket.ltp > 0) {
+      ltp = dhanMarket.ltp;
+      dayChange = dhanMarket.changePercent;
+      priceSource = "dhan";
+    }
+  }
+
+  if (ltp <= 0 && brokerLtp > 0) {
     ltp = brokerLtp;
     priceSource = "zerodha";
   }
 
   if (ltp <= 0) {
-    const market = await getMarketLtp(symbol, exchange, kiteCreds);
+    const market = await getMarketLtp(symbol, exchange, kiteCreds, dhanCreds);
     if (market) {
       ltp = market.ltp;
       dayChange = market.changePercent;

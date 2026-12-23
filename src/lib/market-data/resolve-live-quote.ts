@@ -1,7 +1,9 @@
 import { KiteConnect } from "kiteconnect";
+import type { DhanCredentials } from "@/lib/brokers/dhan/client";
+import { fetchDhanQuote } from "@/lib/market-data/dhan-quotes";
 import { fetchYahooQuote, type MarketQuoteResult } from "@/lib/market-data/yahoo";
 
-export type LiveQuoteSource = "zerodha" | "yahoo";
+export type LiveQuoteSource = "dhan" | "zerodha" | "yahoo";
 
 export interface ResolvedLiveQuote
   extends Omit<MarketQuoteResult, "source"> {
@@ -98,14 +100,41 @@ export function isKitePersonalApi(): boolean {
 }
 
 /**
- * Prefer Zerodha live quotes when credentials are available and the app
- * is paid Connect; Personal apps skip straight to Yahoo (delayed).
+ * Prefer Dhan live quotes when the saved Dhan token is available.
+ * Zerodha is next for paid Connect apps. Yahoo is the delayed fallback.
  */
 export async function resolveLiveQuote(
   symbol: string,
   exchange: string,
-  creds?: KiteCreds | null
+  creds?: KiteCreds | null,
+  dhan?: DhanCredentials | null
 ): Promise<ResolvedLiveQuote | null> {
+  if (dhan?.accessToken && dhan.clientId) {
+    try {
+      const dhanQuote = await fetchDhanQuote(dhan, symbol, exchange);
+      if (dhanQuote?.ltp && dhanQuote.ltp > 0) {
+        const close = dhanQuote.close > 0 ? dhanQuote.close : dhanQuote.ltp;
+        const change = dhanQuote.ltp - close;
+        return {
+          symbol: symbol.trim().toUpperCase(),
+          exchange: (exchange || "NSE").trim().toUpperCase(),
+          lastPrice: dhanQuote.ltp,
+          open: dhanQuote.open > 0 ? dhanQuote.open : dhanQuote.ltp,
+          high: dhanQuote.high > 0 ? dhanQuote.high : dhanQuote.ltp,
+          low: dhanQuote.low > 0 ? dhanQuote.low : dhanQuote.ltp,
+          close,
+          volume: 0,
+          change,
+          changePercent: dhanQuote.changePercent,
+          source: "dhan",
+          priceNote: "Live price via Dhan",
+        };
+      }
+    } catch {
+      /* fall through to Zerodha or Yahoo */
+    }
+  }
+
   if (
     !isKitePersonalApi() &&
     creds?.apiKey &&
@@ -121,7 +150,7 @@ export async function resolveLiveQuote(
     ...yahoo,
     source: "yahoo",
     priceNote: isKitePersonalApi()
-      ? "Prices via Yahoo Finance (delayed ~15 min) — Kite Personal has no market data"
-      : "Prices via Yahoo Finance (delayed ~15 min for NSE) — Zerodha unavailable",
+      ? "Prices via Yahoo Finance (delayed ~15 min) — Dhan quote unavailable"
+      : "Prices via Yahoo Finance (delayed ~15 min for NSE) — Dhan and Zerodha unavailable",
   };
 }

@@ -318,7 +318,7 @@ const defaultSettings: AppSettings = {
     maxPositions: 10,
     minBuySignals: 1,
     squareOffTime: "15:15",
-    rebuyCooldownMinutes: 240,
+    rebuyCooldownMinutes: 10080,
     maxRoundTripsPerSymbolPerDay: 1,
     noSameDayRebuyAfterSell: true,
     minHoldMinutesBeforeSell: 0,
@@ -438,7 +438,7 @@ function firestoreToLocal(fs: FirestoreAppSettings): AppSettings {
           (fs.ruleMinBuySignals2 === true ? 3 : 1)
       ),
       squareOffTime: fs.squareOffTime,
-      rebuyCooldownMinutes: fs.rebuyCooldownMinutes ?? 240,
+      rebuyCooldownMinutes: fs.rebuyCooldownMinutes ?? 10080,
       maxRoundTripsPerSymbolPerDay: fs.maxRoundTripsPerSymbolPerDay ?? 1,
       noSameDayRebuyAfterSell: fs.noSameDayRebuyAfterSell !== false,
       minHoldMinutesBeforeSell: fs.minHoldMinutesBeforeSell ?? 0,
@@ -1003,7 +1003,7 @@ function SettingsContent() {
           riskManagement.noSameDayRebuyAfterSell = false;
           riskManagement.maxRoundTripsPerSymbolPerDay = 0;
         } else if ((riskManagement.rebuyCooldownMinutes ?? 0) <= 0) {
-          riskManagement.rebuyCooldownMinutes = 240;
+          riskManagement.rebuyCooldownMinutes = 10080;
           riskManagement.noSameDayRebuyAfterSell = true;
           if ((riskManagement.maxRoundTripsPerSymbolPerDay ?? 0) <= 0) {
             riskManagement.maxRoundTripsPerSymbolPerDay = 1;
@@ -2642,8 +2642,8 @@ function SettingsContent() {
               className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
             <p className="text-xs text-text-tertiary mt-1">
-              Default 240 = 4h. Used when Paper Rules / Live Rules → No same-day
-              rebuy is on for that mode.
+              Default 10080 = 1 week. Used for paper and live when Paper Rules /
+              Live Rules → No same-day rebuy is on for that mode.
             </p>
           </div>
 

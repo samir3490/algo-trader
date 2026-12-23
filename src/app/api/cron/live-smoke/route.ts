@@ -3,7 +3,8 @@ import { FieldValue } from "firebase-admin/firestore";
 import { getAdminFirestore, isFirebaseAdminConfigured } from "@/lib/firebase-admin";
 import { isLiveTradingEnabled } from "@/lib/core/config";
 import { placeLiveAlgoOrder } from "@/lib/live-trading/place-live-algo-order";
-import { fetchYahooQuote } from "@/lib/market-data/yahoo";
+import { loadDhanQuoteCreds } from "@/lib/market-data/dhan-quote-creds";
+import { resolveLiveQuote } from "@/lib/market-data/resolve-live-quote";
 import { isMarketOpen } from "@/lib/utils";
 import { parseLiveBrokerMode } from "@/lib/brokers/types";
 
@@ -101,7 +102,12 @@ export async function GET(request: NextRequest) {
 
   let price = 0;
   try {
-    const q = await fetchYahooQuote(symbol, exchange);
+    const q = await resolveLiveQuote(
+      symbol,
+      exchange,
+      null,
+      await loadDhanQuoteCreds(userId)
+    );
     price = Number(q?.lastPrice ?? 0) || 0;
   } catch {
     /* placeLiveAlgoOrder still needs a positive price for BUY sizing gates */

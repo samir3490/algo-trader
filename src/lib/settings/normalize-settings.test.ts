@@ -71,7 +71,7 @@ describe("normalizeAppSettings", () => {
     assert.equal(out.trailingStopAfterTargetPercent, 2);
     assert.equal(out.enableStrategySellSignals, false);
     // Minutes stay stored; paper gate zeros them when clear-locks is on.
-    assert.equal(out.rebuyCooldownMinutes, 240);
+    assert.equal(out.rebuyCooldownMinutes, 10080);
     assert.equal(out.noSameDayRebuyAfterSell, false);
     assert.equal(out.maxRoundTripsPerSymbolPerDay, 1);
     assert.equal(out.maxPositions, SIMPLE_PAPER_MAX_POSITIONS);
@@ -90,7 +90,7 @@ describe("normalizeAppSettings", () => {
       maxPositions: 25,
     });
     assert.equal(out.ruleClearRebuyLocks, false);
-    assert.equal(out.rebuyCooldownMinutes, 240);
+    assert.equal(out.rebuyCooldownMinutes, 10080);
     assert.equal(out.noSameDayRebuyAfterSell, true);
     assert.equal(out.maxRoundTripsPerSymbolPerDay, 1);
     assert.equal(out.maxPositions, SIMPLE_PAPER_MAX_POSITIONS);
@@ -117,11 +117,27 @@ describe("normalizeAppSettings", () => {
     assert.equal(out.stopLossPercent, 3);
     assert.equal(out.takeProfitPercent, 8);
     assert.equal(out.enableStrategySellSignals, true);
-    assert.equal(out.rebuyCooldownMinutes, 120);
+    assert.equal(out.rebuyCooldownMinutes, 10080);
     // Clear-locks off ⇒ same-day ban always on (single shared gate).
     assert.equal(out.noSameDayRebuyAfterSell, true);
     assert.equal(out.maxPositions, 8);
     assert.equal(out.minBuySignals, 2);
+  });
+
+  it("raises the previous 4-hour rebuy default to one week", () => {
+    const out = normalizeAppSettings({
+      ...DEFAULT_SETTINGS,
+      rebuyCooldownMinutes: 240,
+    });
+    assert.equal(out.rebuyCooldownMinutes, 10080);
+  });
+
+  it("keeps a rebuy cooldown longer than one week", () => {
+    const out = normalizeAppSettings({
+      ...DEFAULT_SETTINGS,
+      rebuyCooldownMinutes: 20160,
+    });
+    assert.equal(out.rebuyCooldownMinutes, 20160);
   });
 
   it("exports effectivePositionSizingMode helper", () => {

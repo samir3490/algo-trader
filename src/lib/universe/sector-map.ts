@@ -1,4 +1,5 @@
 import { TOP100_SYMBOLS } from "@/lib/universe/symbol-lists";
+import { getNseEqInstruments, getNseEqSector } from "@/lib/universe/nse-equity-list";
 import type { SectorId } from "@/lib/universe/sectors";
 
 /**
@@ -79,7 +80,7 @@ const SYMBOL_SECTOR: Record<string, SectorId> = {
   BERGEPAINT: "fmcg",
   BOSCHLTD: "auto",
   COLPAL: "fmcg",
-  TORRETPHARM: "pharma",
+  TORNTPHARM: "pharma",
   SRF: "pharma",
   INDUSTOWER: "media",
   HAL: "infra",
@@ -112,7 +113,8 @@ const SYMBOL_SECTOR: Record<string, SectorId> = {
 };
 
 export function getSectorForSymbol(symbol: string): SectorId | null {
-  return SYMBOL_SECTOR[symbol.toUpperCase()] ?? null;
+  const sym = symbol.toUpperCase();
+  return SYMBOL_SECTOR[sym] ?? getNseEqSector(sym);
 }
 
 export function getSymbolsForSector(sectorId: SectorId): string[] {
@@ -124,10 +126,11 @@ export function sectorMapCoverage(): {
   total: number;
   unmapped: string[];
 } {
-  const unmapped = TOP100_SYMBOLS.filter((sym) => !SYMBOL_SECTOR[sym]);
+  const symbols = getNseEqInstruments().map((row) => row.symbol);
+  const unmapped = symbols.filter((sym) => !getSectorForSymbol(sym));
   return {
-    mapped: TOP100_SYMBOLS.length - unmapped.length,
-    total: TOP100_SYMBOLS.length,
+    mapped: symbols.length - unmapped.length,
+    total: symbols.length,
     unmapped,
   };
 }

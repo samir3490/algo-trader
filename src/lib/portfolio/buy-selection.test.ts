@@ -139,7 +139,7 @@ describe("buy-selection", () => {
     );
   });
 
-  it("fail-closes unknown sectors when strong-sector filter is on", () => {
+  it("keeps unknown sectors behind strong sectors when the filter is on", () => {
     const { ranked, skippedQuality } = selectTopBuyDecisionsForScan(
       [
         buy("UNKNOWN", 4),
@@ -158,10 +158,8 @@ describe("buy-selection", () => {
     );
     assert.deepEqual(
       ranked.map((d) => d.symbol),
-      ["TCS"]
+      ["TCS", "UNKNOWN"]
     );
-    assert.ok(
-      skippedQuality.some((s) => /Sector unknown/i.test(s.reason))
-    );
+    assert.equal(skippedQuality.length, 0);
   });
 });

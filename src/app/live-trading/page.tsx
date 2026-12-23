@@ -77,6 +77,7 @@ import {
   inferLiveStrategyName,
   liveOrdersToPaperTrades,
 } from "@/lib/live-trading/live-order-record";
+import { liveOrderMatchesBroker } from "@/lib/live-trading/live-order-broker";
 import { attachFifoNetPnl } from "@/lib/portfolio/trade-period";
 import {
   enrichTradesWithStrategy,
@@ -179,15 +180,6 @@ function dhanAccountId(clientId: string): string {
 
 function isDhanAccountId(id: string): boolean {
   return id.startsWith(DHAN_ID_PREFIX);
-}
-
-function looksLikeDhanFill(o: {
-  strategyName?: string;
-  reason?: string;
-  status?: string;
-}): boolean {
-  const blob = `${o.strategyName || ""} ${o.reason || ""} ${o.status || ""}`;
-  return /dhan/i.test(blob);
 }
 
 const STOCK_LIST: { symbol: string; name: string }[] = [
@@ -550,7 +542,8 @@ function LiveTradingContent() {
     if (!selectedAccountId) return;
     try {
       const dhanSelected = isDhanAccountId(selectedAccountId);
-      const [res, liveFsRaw, strategies] = await Promise.all([
+      const selectedBroker = dhanSelected ? "dhan" : "zerodha";
+      const [res, liveFsRaw, strategies, dhanIdsRes] = await Promise.all([
         zerodhaFetch(
           user,
           dhanSelected ? "/api/dhan/book" : `/api/zerodha/orders?${apiQuery}`
@@ -562,6 +555,7 @@ function LiveTradingContent() {
             .catch(() => [])
         ),
         getActiveStrategies().catch(() => []),
+        zerodhaFetch(user, "/api/dhan/order-ids").catch(() => null),
       ]);
       setStrategyNamesBySymbol(buildStrategyNamesBySymbol(strategies));
       const data = res.ok ? await res.json() : { orders: [] };
@@ -569,11 +563,23 @@ function LiveTradingContent() {
         setOrders([]);
         return;
       }
+      const dhanOrderIds = new Set<string>();
+      if (dhanIdsRes?.ok) {
+        const dhanIdsBody = await dhanIdsRes.json().catch(() => ({ orderIds: [] }));
+        for (const id of dhanIdsBody.orderIds || []) {
+          const orderId = String(id || "").trim();
+          if (orderId) dhanOrderIds.add(orderId);
+        }
+      }
+      if (dhanSelected) {
+        for (const order of data.orders || []) {
+          const orderId = String(order.order_id || "").trim();
+          if (orderId) dhanOrderIds.add(orderId);
+        }
+      }
       const liveFs = liveFsRaw
         .filter((o) => String(o.mode || "LIVE").toUpperCase() !== "PAPER")
-        .filter((o) =>
-          dhanSelected ? looksLikeDhanFill(o) : !looksLikeDhanFill(o)
-        );
+        .filter((o) => liveOrderMatchesBroker(o, selectedBroker, dhanOrderIds));
       const byOrderId = new Map(
         liveFs
           .filter((o) => o.orderId)
@@ -1099,6 +1105,7 @@ function LiveTradingContent() {
             status: "COMPLETE",
             strategyName: "Manual",
             reason: `Manual ${transactionType}`,
+            broker: "zerodha",
           })
         );
       }

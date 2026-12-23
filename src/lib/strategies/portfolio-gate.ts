@@ -210,6 +210,29 @@ export function applyPostSellRebuyLocks(args: {
   );
 }
 
+/**
+ * Rebuild cooldown end times from recent sells so a one-week window still
+ * blocks rebuy after an older shorter cooldown has already expired.
+ */
+export function extendCooldownFromSells(
+  trades: PaperTrade[],
+  symbolCooldownUntil: Record<string, number>,
+  cooldownMinutes: number,
+  now = Date.now()
+): void {
+  if (!(cooldownMinutes > 0)) return;
+  const windowMs = cooldownMinutes * 60 * 1000;
+  for (const trade of trades) {
+    if (trade.side !== "SELL") continue;
+    const soldAt = tradeExecutedAtMs(trade);
+    if (!(soldAt > 0)) continue;
+    const until = soldAt + windowMs;
+    if (until <= now) continue;
+    const key = symKey(trade.symbol, trade.exchange || "NSE");
+    symbolCooldownUntil[key] = Math.max(symbolCooldownUntil[key] ?? 0, until);
+  }
+}
+
 export function pruneSymbolLocksForToday(
   locks: Record<string, string> | undefined
 ): Record<string, string> {

@@ -11,8 +11,10 @@ export const SIMPLE_PAPER_MAX_POSITIONS = 10;
 export const SIMPLE_PAPER_ORDER_NOTIONAL = 100_000;
 /** Legacy default when the old “require 3+ signals” toggle was on. */
 export const SIMPLE_PAPER_MIN_BUY_SIGNALS = 3;
-/** Rebuy cooldown when clear-locks is off (stops same-day stop-out → rebuy loops). */
-export const SIMPLE_PAPER_REBUY_COOLDOWN_MINUTES = 240;
+/** Previous default: 4 hours. Stored values at this default move to one week. */
+export const LEGACY_REBUY_COOLDOWN_MINUTES = 240;
+/** Rebuy cooldown when clear-locks is off: one week before the same share can be bought again. */
+export const SIMPLE_PAPER_REBUY_COOLDOWN_MINUTES = 7 * 24 * 60;
 
 /**
  * Prefer stored sizing mode — numeric “Fixed ₹1L” rule toggles are retired;
@@ -155,7 +157,13 @@ export function normalizeAppSettings(settings: AppSettings): AppSettings {
 
   // Paper / live clear-locks are independent. Minute fields stay in settings;
   // resolveRebuyGate() applies them per mode at scan time.
-  if ((next.rebuyCooldownMinutes ?? 0) <= 0) {
+  const storedCooldown = Number(next.rebuyCooldownMinutes);
+  if (
+    !Number.isFinite(storedCooldown) ||
+    storedCooldown <= 0 ||
+    storedCooldown === LEGACY_REBUY_COOLDOWN_MINUTES ||
+    storedCooldown < SIMPLE_PAPER_REBUY_COOLDOWN_MINUTES
+  ) {
     next.rebuyCooldownMinutes = SIMPLE_PAPER_REBUY_COOLDOWN_MINUTES;
   }
   // Paper-facing derived flag (live uses liveRuleClearRebuyLocks via resolveRebuyGate).
@@ -234,6 +242,9 @@ export function antiChurnSettingsPersistPatch(
     patch.rebuyCooldownMinutes = after.rebuyCooldownMinutes;
     patch.noSameDayRebuyAfterSell = after.noSameDayRebuyAfterSell;
     patch.maxRoundTripsPerSymbolPerDay = after.maxRoundTripsPerSymbolPerDay;
+  }
+  if (before.rebuyCooldownMinutes !== after.rebuyCooldownMinutes) {
+    patch.rebuyCooldownMinutes = after.rebuyCooldownMinutes;
   }
 
   const bakeKeys: (keyof AppSettings)[] = [

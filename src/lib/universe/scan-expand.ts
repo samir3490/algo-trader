@@ -8,7 +8,7 @@ import {
 export function resolveStrategyScanSymbols(strat: StrategyScanInput): string[] {
   const fromList = resolveUniverseSymbols(
     strat.universe as UniversePreset | undefined,
-    strat.symbols
+    strat.universe === "custom" || !strat.universe ? strat.symbols : undefined
   );
   if (fromList.length > 0) return fromList;
   if (strat.symbols?.length) {

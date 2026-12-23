@@ -29,7 +29,11 @@ export default function AttributionWidgets() {
           getPaperTradingState(),
           getOrders(),
           getSettings(),
-          fetch("/api/market/sectors?timeframe=1d"),
+          import("@/lib/market-data/fetch-quote-client").then(({ marketAuthHeaders }) =>
+            marketAuthHeaders().then((headers) =>
+              fetch("/api/market/sectors?timeframe=1d", { headers })
+            )
+          ),
         ]);
         if (cancelled) return;
         const trades = normalizePaperTrades(state.trades ?? [], orders);
