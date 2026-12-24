@@ -61,9 +61,9 @@ export function expectedTradeCharges(trade: PaperTrade): number {
   }).total;
 }
 
-export function paperChargeAdjustmentTotal(
-  state: Pick<PaperTradingState, "chargeAdjustments">
-): number {
+export function paperChargeAdjustmentTotal(state: {
+  chargeAdjustments?: { charges?: number }[];
+}): number {
   return round2(
     (state.chargeAdjustments ?? []).reduce((sum, row) => sum + (Number(row.charges) || 0), 0)
   );
