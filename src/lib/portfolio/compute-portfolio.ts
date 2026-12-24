@@ -176,6 +176,12 @@ export function computePnlBreakdown(
      * trust the persisted balance so old dropped trades cannot change totals.
      */
     reconstructCashFromTrades?: boolean;
+    /**
+     * Cash already reduced by a posted historical charge adjustment.
+     * FIFO on fills that never stored charges stays gross, so this amount is
+     * excluded from the upward cash repair.
+     */
+    chargeAdjustmentTotal?: number;
   }
 ): PnlBreakdown {
   const invested = computeInvested(holdings);
@@ -194,12 +200,19 @@ export function computePnlBreakdown(
     cash = honestCash;
     realizedPnl = fifoRealized;
   } else if (fifoRealized > identityRealized + 0.5) {
+    const adjustment = Math.max(0, options?.chargeAdjustmentTotal ?? 0);
+    const unexplained = fifoRealized - identityRealized - adjustment;
     // History shows more realized than the cash book — prefer FIFO and fix cash up.
-    realizedPnl = fifoRealized;
-    const honestCash = deriveHonestCash(startingBalance, invested, fifoRealized);
-    if (honestCash > storedCash + 0.5) {
-      cash = honestCash;
-      cashRepaired = true;
+    // A posted charge adjustment explains a gross FIFO gap; do not put that cash back.
+    if (unexplained > 0.5) {
+      realizedPnl = round2(fifoRealized - adjustment);
+      const honestCash = round2(
+        deriveHonestCash(startingBalance, invested, fifoRealized) - adjustment
+      );
+      if (honestCash > storedCash + 0.5) {
+        cash = honestCash;
+        cashRepaired = true;
+      }
     }
   }
 

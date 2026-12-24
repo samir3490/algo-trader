@@ -10,7 +10,10 @@ import {
   antiChurnSettingsPersistPatch,
   normalizeAppSettings,
 } from "@/lib/settings/normalize-settings";
+import { migrateChargeAndDailyLossDefaults } from "@/lib/settings/charge-daily-loss-migration";
 import { resolvePaperStartingBalance } from "@/lib/paper-trading/balance";
+import { reconcileHistoricalPaperCharges } from "@/lib/portfolio/historical-charge-reconciliation";
+import { persistPaperStateAdmin } from "@/lib/compliance/paper-persist";
 
 export async function listStrategyUserIds(db: Firestore): Promise<string[]> {
   const dataSnap = await db.collectionGroup("data").get();
@@ -29,13 +32,19 @@ export async function loadUserSettingsAdmin(
 ): Promise<AppSettings> {
   const snap = await db.doc(`users/${userId}/data/settings`).get();
   if (!snap.exists) return normalizeAppSettings(DEFAULT_SETTINGS);
+  const raw = (snap.data() ?? {}) as Record<string, unknown>;
   const before = {
     ...DEFAULT_SETTINGS,
-    ...snap.data(),
+    ...raw,
   } as AppSettings;
-  const after = normalizeAppSettings(before);
-  const patch = antiChurnSettingsPersistPatch(before, after);
-  if (patch) {
+  const normalized = normalizeAppSettings(before);
+  const migrated = migrateChargeAndDailyLossDefaults(raw, normalized);
+  const after = migrated.settings;
+  const patch = {
+    ...(antiChurnSettingsPersistPatch(before, after) ?? {}),
+    ...(migrated.patch ?? {}),
+  };
+  if (Object.keys(patch).length > 0) {
     try {
       await db.doc(`users/${userId}/data/settings`).set(patch, { merge: true });
     } catch {
@@ -60,12 +69,25 @@ export async function loadPaperStateAdmin(
     };
   }
   const data = snap.data()!;
-  return {
+  const loaded: PaperTradingState = {
     balance: data.balance ?? resolvePaperStartingBalance(settings),
     holdings: data.holdings ?? [],
     positions: data.positions ?? [],
     trades: data.trades ?? [],
+    chargeReconciliationV1: data.chargeReconciliationV1 === true,
+    chargeReconciliationStatus: data.chargeReconciliationStatus,
+    chargeAdjustments: Array.isArray(data.chargeAdjustments)
+      ? data.chargeAdjustments
+      : [],
   };
+  const reconciled = reconcileHistoricalPaperCharges(
+    loaded,
+    resolvePaperStartingBalance(settings)
+  );
+  if (reconciled.changed) {
+    await persistPaperStateAdmin(db, userId, reconciled.state);
+  }
+  return reconciled.state;
 }
 
 export async function loadRunnerMetaAdmin(

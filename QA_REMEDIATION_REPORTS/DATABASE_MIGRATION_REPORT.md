@@ -1,13 +1,28 @@
 # Database Migration Report
 
-No database migration was required or applied.
+No destructive migration was applied. Paper capital was not reset. Strategies were not deleted. Historical fills were not edited.
 
-- No schema change
-- No Firestore rewrite
-- No paper capital reset
-- No strategy deletion
-- No historical trade edit
+## Settings
 
-The only new persisted document shape is the cron lease at `system/strategyScanLock`, written by the strategy cron after deploy. That write was not executed in this remediation.
+On the next settings load, a document without `chargeAndDailyLossDefaultsV1` is patched once:
 
-If stored settings are later migrated from `maxDailyLoss: 0` or `simulateBrokerage: false`, that should be a separate approved job against a copy of user settings, with a before-and-after export.
+- `simulateBrokerage` becomes true when the stored value is not already true
+- `maxDailyLoss` becomes 50000 when the stored value is 0 or missing
+- `chargeAndDailyLossDefaultsV1` is stored
+
+After that flag exists, a later user choice of charges off or daily loss 0 is kept.
+
+Loaders: client `getSettings`, strategy server `loadUserSettings`, admin `loadUserSettingsAdmin`.
+
+## Paper charges
+
+On the next paper-book load, historical charges are reconciled once when cash can be proven:
+
+- If cash matches gross turnover, cash is reduced by recomputed charges and a `chargeAdjustments` entry is stored
+- If cash already matches charge-adjusted cash, the book is marked reconciled and cash is unchanged
+- If cash matches neither, cash is unchanged and the status is unresolved
+- Existing trade rows keep their stored price, quantity, and charge fields
+
+## Not done from this machine
+
+Production Firestore was not read. The local environment has no Firebase admin credential. The migration therefore waits for the deployed loaders.

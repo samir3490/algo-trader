@@ -1,21 +1,20 @@
 # Final QA Audit
 
-This re-audit ran the local engines and the independent audit runner after commit `1c65470`. It did not deploy, sign in to production, or place orders.
+This re-audit ran the local engines and the independent audit runner after the approved indicator rewrite, settings migration, and charge-adjustment code. It did not place orders.
 
 ## Original versus post-fix
 
 | Area | Original | Post-fix local result |
 | --- | --- | --- |
-| Partial exit | FAIL | PASS, remaining 60 and charged cash reconciled |
-| Foreign strategy exit | FAIL | PASS, queue empty and engine rejects foreign sell |
-| Delayed execution price | FAIL | PASS for resolver and scan paths; production quote not re-probed |
-| Paper charges default | FAIL | PASS for `DEFAULT_SETTINGS`; stored accounts unverified |
-| Daily loss default | FAIL | PASS for `DEFAULT_SETTINGS`; stored 0 unverified |
+| Partial exit | FAIL | PASS |
+| Foreign strategy exit | FAIL | PASS |
+| Delayed execution price | FAIL | PASS for resolver and scan paths |
+| Paper charges default | FAIL | PASS for defaults and one-shot migration logic |
+| Daily loss default | FAIL | PASS for defaults and one-shot migration logic |
 | Backtest strategy, fill, stops | FAIL | PASS on synthetic fixtures |
-| Holidays | FAIL | PASS for 26 Jan 2026 and 26 Jan 2027 |
-| Auth routes | FAIL | PASS by source review; production not redeployed |
-| Stop unit tests | FAIL | PASS |
-| Strategy indicator fidelity | FAIL | Unchanged, approval required |
+| Holidays | FAIL | PASS |
+| Auth routes | FAIL | PASS by source review |
+| Strategy indicator fidelity | FAIL | PASS for the standard formulas in unit tests |
 
 ## Audit runner
 
@@ -23,20 +22,12 @@ This re-audit ran the local engines and the independent audit runner after commi
 
 ## Verified locally
 
-Paper full and partial fills, ownership rejection, charge math, default settings, holiday clock injection, backtest dispatch and risk exits, and the unit suite.
+Paper fills, ownership rejection, charge math, settings migration idempotence, historical charge adjustment, holiday clock, backtest dispatch, and the unit suite. `npm test` is 311/311.
 
 ## Could not be tested
 
-Signed-in screens, production behavior of this branch, live broker sessions, Firestore concurrency, and profitability.
-
-## Newly discovered and handled
-
-BUG-017 through BUG-022 are listed in the fix summary. BUG-020 is fixed in code and not verified against Firestore.
-
-## Newly introduced regressions
-
-None observed in the executed unit suite. `npm test` is 299/299. The previously omitted 33 tests passed.
+Signed-in screens, production Firestore values, live broker sessions, Firestore concurrency, and profitability.
 
 ## Remaining product gaps
 
-BUG-015, stored-setting migration, historical charge reconciliation, and the unverified areas above.
+Production application of the settings migration and charge adjustment, BUG-020 Firestore verification, and the unverified areas above.

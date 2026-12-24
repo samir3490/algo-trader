@@ -1,5 +1,5 @@
 {
-  "ranAt": "2026-12-24T06:57:25.078Z",
+  "ranAt": "2026-12-24T07:05:51.092Z",
   "total": 135,
   "pass": 133,
   "fail": 2,
@@ -646,7 +646,7 @@
       "title": "VWAP Reversion on bull series",
       "status": "PASS",
       "expected": "evaluates without throwing; signal or hold",
-      "actual": "SELL @ 179 (Price above VWAP (169.50))"
+      "actual": "HOLD/null"
     },
     {
       "id": "STR-vwap-bear",
@@ -654,7 +654,7 @@
       "title": "VWAP Reversion on bear series",
       "status": "PASS",
       "expected": "evaluates without throwing; signal or hold",
-      "actual": "BUY @ 101 (Price below VWAP (110.50))"
+      "actual": "HOLD/null"
     },
     {
       "id": "STR-vwap-sideways",
@@ -670,7 +670,7 @@
       "title": "VWAP Reversion on crash series",
       "status": "PASS",
       "expected": "evaluates without throwing; signal or hold",
-      "actual": "BUY @ 60 (Price below VWAP (94.75))"
+      "actual": "HOLD/null"
     },
     {
       "id": "STR-vwap-gap-up",
@@ -678,7 +678,7 @@
       "title": "VWAP Reversion on gap-up series",
       "status": "PASS",
       "expected": "evaluates without throwing; signal or hold",
-      "actual": "SELL @ 132 (Price above VWAP (104.65))"
+      "actual": "HOLD/null"
     },
     {
       "id": "STR-vwap-short-history",
@@ -694,7 +694,7 @@
       "title": "VWAP Reversion decision on prefix ignores a later appended bar",
       "status": "PASS",
       "expected": "same signal when evaluated on the same prefix",
-      "actual": "before=SELL prefix=SELL"
+      "actual": "before=null prefix=null"
     },
     {
       "id": "STR-golden_cross-bull",
@@ -1065,7 +1065,7 @@
       "title": "Evaluate 12 strategies on 10 symbols x 250 daily bars",
       "status": "PASS",
       "expected": "completes under 15s locally without external calls",
-      "actual": "11.2 ms"
+      "actual": "167.8 ms"
     },
     {
       "id": "PERF-50",
@@ -1073,7 +1073,7 @@
       "title": "Evaluate 12 strategies on 50 symbols x 250 daily bars",
       "status": "PASS",
       "expected": "completes under 15s locally without external calls",
-      "actual": "24.8 ms"
+      "actual": "848.1 ms"
     },
     {
       "id": "PERF-100",
@@ -1081,7 +1081,7 @@
       "title": "Evaluate 12 strategies on 100 symbols x 250 daily bars",
       "status": "PASS",
       "expected": "completes under 15s locally without external calls",
-      "actual": "34.9 ms"
+      "actual": "1486.9 ms"
     },
     {
       "id": "PERF-500",
@@ -1089,7 +1089,7 @@
       "title": "Evaluate 12 strategies on 500 symbols x 250 daily bars",
       "status": "PASS",
       "expected": "completes under 15s locally without external calls",
-      "actual": "185.0 ms"
+      "actual": "7259.7 ms"
     }
   ]
 }

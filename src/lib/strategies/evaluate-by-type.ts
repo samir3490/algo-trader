@@ -1,5 +1,5 @@
 import type { OHLC, StrategySignal } from "@/types";
-import { calculateSMA, calculateEMA, calculateRSI, calculateBollingerBands } from "@/lib/utils";
+import { calculateSMA } from "@/lib/utils";
 import {
   smaCrossover,
   emaCrossover,
@@ -8,6 +8,10 @@ import {
   bollingerBandsStrategy,
 } from "@/lib/strategies/index";
 import type { StrategyType } from "@/lib/strategies/definitions";
+import { computeSupertrendSeries } from "@/lib/market-data/supertrend";
+import { computeStochasticSeries } from "@/lib/market-data/stochastic";
+import { computeAdxDiSeries } from "@/lib/market-data/adx";
+import { sessionVwap } from "@/lib/market-data/vwap";
 
 function withSymbol(signal: StrategySignal | null, symbol: string): StrategySignal | null {
   if (!signal) return null;
@@ -145,42 +149,31 @@ function evaluateSupertrend(data: OHLC[], params: Record<string, number>): Strat
   const period = params.atrPeriod ?? 10;
   const mult = params.multiplier ?? 3;
   if (data.length < period + 2) return null;
-  const closes = data.map((d) => d.close);
-  const i = closes.length - 1;
-  const hl2 = (data[i].high + data[i].low) / 2;
-  let atr = 0;
-  for (let j = i - period + 1; j <= i; j++) {
-    const prevClose = j > 0 ? data[j - 1].close : data[j].close;
-    const tr = Math.max(
-      data[j].high - data[j].low,
-      Math.abs(data[j].high - prevClose),
-      Math.abs(data[j].low - prevClose)
-    );
-    atr += tr;
-  }
-  atr /= period;
-  const upper = hl2 + mult * atr;
-  const lower = hl2 - mult * atr;
-  if (closes[i] > upper) {
+  const series = computeSupertrendSeries(data, period, mult);
+  const i = data.length - 1;
+  const current = series[i]!;
+  const previous = series[i - 1]!;
+  if (current.direction === 0 || previous.direction === 0) return null;
+  if (previous.direction === -1 && current.direction === 1) {
     return {
       symbol: "",
       action: "BUY",
-      price: closes[i],
+      price: data[i]!.close,
       quantity: params.quantity ?? 1,
-      reason: "Supertrend bullish (price above upper band)",
+      reason: `Supertrend flipped bullish (${current.value.toFixed(2)})`,
       confidence: 0.65,
-      timestamp: data[i].date,
+      timestamp: data[i]!.date,
     };
   }
-  if (closes[i] < lower) {
+  if (previous.direction === 1 && current.direction === -1) {
     return {
       symbol: "",
       action: "SELL",
-      price: closes[i],
+      price: data[i]!.close,
       quantity: params.quantity ?? 1,
-      reason: "Supertrend bearish (price below lower band)",
+      reason: `Supertrend flipped bearish (${current.value.toFixed(2)})`,
       confidence: 0.65,
-      timestamp: data[i].date,
+      timestamp: data[i]!.date,
     };
   }
   return null;
@@ -188,39 +181,46 @@ function evaluateSupertrend(data: OHLC[], params: Record<string, number>): Strat
 
 function evaluateStochastic(data: OHLC[], params: Record<string, number>): StrategySignal | null {
   const kPeriod = params.kPeriod ?? 14;
+  const dPeriod = params.dPeriod ?? 3;
   const oversold = params.oversold ?? 20;
   const overbought = params.overbought ?? 80;
-  if (data.length < kPeriod + 2) return null;
+  if (data.length < kPeriod + dPeriod) return null;
+  const series = computeStochasticSeries(data, kPeriod, dPeriod);
   const i = data.length - 1;
-  const slice = data.slice(i - kPeriod + 1, i + 1);
-  const low = Math.min(...slice.map((b) => b.low));
-  const high = Math.max(...slice.map((b) => b.high));
-  const k = high === low ? 50 : ((data[i].close - low) / (high - low)) * 100;
-  const prevSlice = data.slice(i - kPeriod, i);
-  const prevLow = Math.min(...prevSlice.map((b) => b.low));
-  const prevHigh = Math.max(...prevSlice.map((b) => b.high));
-  const prevK =
-    prevHigh === prevLow ? 50 : ((data[i - 1].close - prevLow) / (prevHigh - prevLow)) * 100;
-  if (prevK <= oversold && k > oversold) {
+  const current = series[i]!;
+  const previous = series[i - 1]!;
+  if (
+    !Number.isFinite(current.k) ||
+    !Number.isFinite(current.d) ||
+    !Number.isFinite(previous.k) ||
+    !Number.isFinite(previous.d)
+  ) {
+    return null;
+  }
+  const crossedUp = previous.k <= previous.d && current.k > current.d;
+  const crossedDown = previous.k >= previous.d && current.k < current.d;
+  const inOversold = previous.k <= oversold || current.k <= oversold;
+  const inOverbought = previous.k >= overbought || current.k >= overbought;
+  if (crossedUp && inOversold) {
     return {
       symbol: "",
       action: "BUY",
-      price: data[i].close,
+      price: data[i]!.close,
       quantity: params.quantity ?? 1,
-      reason: `Stochastic crossed up from oversold (${k.toFixed(0)})`,
+      reason: `Stochastic %K crossed above %D in oversold (%K ${current.k.toFixed(0)}, %D ${current.d.toFixed(0)})`,
       confidence: 0.6,
-      timestamp: data[i].date,
+      timestamp: data[i]!.date,
     };
   }
-  if (prevK >= overbought && k < overbought) {
+  if (crossedDown && inOverbought) {
     return {
       symbol: "",
       action: "SELL",
-      price: data[i].close,
+      price: data[i]!.close,
       quantity: params.quantity ?? 1,
-      reason: `Stochastic crossed down from overbought (${k.toFixed(0)})`,
+      reason: `Stochastic %K crossed below %D in overbought (%K ${current.k.toFixed(0)}, %D ${current.d.toFixed(0)})`,
       confidence: 0.6,
-      timestamp: data[i].date,
+      timestamp: data[i]!.date,
     };
   }
   return null;
@@ -229,82 +229,71 @@ function evaluateStochastic(data: OHLC[], params: Record<string, number>): Strat
 function evaluateAdx(data: OHLC[], params: Record<string, number>): StrategySignal | null {
   const period = params.period ?? 14;
   const minAdx = params.minAdx ?? 25;
-  if (data.length < period * 2) return null;
-  const closes = data.map((d) => d.close);
-  const ema = calculateEMA(closes, period);
-  const i = closes.length - 1;
-  let sumDm = 0;
-  let sumTr = 0;
-  for (let j = i - period + 1; j <= i; j++) {
-    const up = data[j].high - data[j - 1].high;
-    const down = data[j - 1].low - data[j].low;
-    sumDm += Math.abs(up - down);
-    sumTr += Math.max(
-      data[j].high - data[j].low,
-      Math.abs(data[j].high - data[j - 1].close),
-      Math.abs(data[j].low - data[j - 1].close)
-    );
+  if (data.length < period * 2 + 1) return null;
+  const series = computeAdxDiSeries(data, period);
+  const i = data.length - 1;
+  const current = series[i]!;
+  const previous = series[i - 1]!;
+  if (
+    !Number.isFinite(current.adx) ||
+    !Number.isFinite(current.plusDi) ||
+    !Number.isFinite(current.minusDi) ||
+    !Number.isFinite(previous.plusDi) ||
+    !Number.isFinite(previous.minusDi)
+  ) {
+    return null;
   }
-  const adxProxy = sumTr > 0 ? (sumDm / sumTr) * 100 : 0;
-  if (adxProxy < minAdx) return null;
-  if (closes[i] > ema[i] && closes[i - 1] <= ema[i - 1]) {
+  if (current.adx < minAdx) return null;
+  if (previous.plusDi <= previous.minusDi && current.plusDi > current.minusDi) {
     return {
       symbol: "",
       action: "BUY",
-      price: closes[i],
+      price: data[i]!.close,
       quantity: params.quantity ?? 1,
-      reason: `ADX trend strong (${adxProxy.toFixed(0)}) + price crossed EMA`,
+      reason: `ADX ${current.adx.toFixed(0)} with +DI crossing above −DI`,
       confidence: 0.65,
-      timestamp: data[i].date,
+      timestamp: data[i]!.date,
     };
   }
-  if (closes[i] < ema[i] && closes[i - 1] >= ema[i - 1]) {
+  if (previous.minusDi <= previous.plusDi && current.minusDi > current.plusDi) {
     return {
       symbol: "",
       action: "SELL",
-      price: closes[i],
+      price: data[i]!.close,
       quantity: params.quantity ?? 1,
-      reason: `ADX trend strong (${adxProxy.toFixed(0)}) + price below EMA`,
+      reason: `ADX ${current.adx.toFixed(0)} with −DI crossing above +DI`,
       confidence: 0.65,
-      timestamp: data[i].date,
+      timestamp: data[i]!.date,
     };
   }
   return null;
 }
 
 function evaluateVwap(data: OHLC[], params: Record<string, number>): StrategySignal | null {
-  const lookback = Math.min(params.lookback ?? 20, data.length);
-  if (lookback < 5) return null;
-  const slice = data.slice(-lookback);
-  let cumTpV = 0;
-  let cumV = 0;
-  for (const b of slice) {
-    const tp = (b.high + b.low + b.close) / 3;
-    cumTpV += tp * b.volume;
-    cumV += b.volume;
-  }
-  const vwap = cumV > 0 ? cumTpV / cumV : slice[slice.length - 1].close;
-  const last = slice[slice.length - 1];
+  if (data.length < 1) return null;
+  const vwap = sessionVwap(data);
+  if (vwap == null) return null;
+  const last = data[data.length - 1]!;
   const dev = params.deviation ?? 0.5;
-  const pct = (dev / 100) * vwap;
-  if (last.close < vwap - pct) {
+  const band = (dev / 100) * vwap;
+  if (last.close < vwap - band) {
     return {
       symbol: "",
       action: "BUY",
       price: last.close,
       quantity: params.quantity ?? 1,
-      reason: `Price below VWAP (${vwap.toFixed(2)})`,
+      reason: `Price below session VWAP (${vwap.toFixed(2)})`,
       confidence: 0.6,
       timestamp: last.date,
     };
   }
-  if (last.close > vwap + pct) {
+  if (last.close > vwap + band) {
     return {
       symbol: "",
       action: "SELL",
       price: last.close,
       quantity: params.quantity ?? 1,
-      reason: `Price above VWAP (${vwap.toFixed(2)})`,
+      reason: `Price above session VWAP (${vwap.toFixed(2)})`,
       confidence: 0.6,
       timestamp: last.date,
     };

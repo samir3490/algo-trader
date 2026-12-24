@@ -1,23 +1,17 @@
 # Remaining Issues
 
-## Requires user approval
-
-### BUG-015 — simplified strategy indicators
-Supertrend, ADX, Stochastic, and VWAP do not match the standard named calculations. Definition win rates are educational constants. Rewriting them changes live signal frequency. No rewrite was made.
+## Applied in code, production books not read here
 
 ### Stored settings migration
-New defaults apply when a setting is missing. Accounts that already saved `simulateBrokerage: false` or `maxDailyLoss: 0` keep those stored values. Changing stored risk and charge settings is a financial-policy decision and was not applied.
+The one-shot migration is implemented on client settings load, strategy-server settings load, and admin settings load. Production documents are updated the next time those loaders run after deploy. This machine has no `FIREBASE_SERVICE_ACCOUNT_JSON`, so the production before-and-after values were not exported here.
 
 ### Historical charge reconciliation
-Older paper fills recorded without cash charges were left unchanged. A safe process would compute charges from the stored fill and post separate adjusting entries after approval.
+The adjusting-entry process is implemented. It runs on paper-book load. Accounts whose cash matches neither gross turnover nor charge-adjusted cash are left unchanged and marked unresolved. Production ledgers were not read from this machine.
 
 ## Fixed but not verified
 
 ### BUG-020 — Firestore scan lease
 The lease predicate is unit-tested. The Firestore transaction and overlapping production cron calls were not executed.
-
-### BUG-012 and BUG-019 on production
-Auth checks are in the branch source and clients send tokens. Production still serves the previous deploy, so unauthenticated production probes would still show the old behavior until an approved deploy.
 
 ## Unresolved or not verified
 
@@ -33,7 +27,9 @@ Auth checks are in the branch source and clients send tokens. Production still s
 - Kite personal apps cannot return Zerodha quotes; paper execution then requires Dhan
 - Paper automation does not fill when neither Dhan nor a paid Zerodha quote is available. Yahoo stays display-only.
 - `npx tsc --noEmit` fixture errors in existing tests
+- Session VWAP on daily bars equals that day's typical price, so daily VWAP signals are rarer than the previous lookback average
+- Indicator evaluation of 500 symbols is slower than the previous simplified formulas and stayed under the audit runner's 15 second limit
 
 ## Not a defect
 
-`RISK-TRAIL-BEFORE-STOP` remains expected trailing behavior. A strategy loss is not by itself a software defect.
+`RISK-TRAIL-BEFORE-STOP` remains expected trailing behavior. A strategy loss is not by itself a software defect. `portfolioValue` remains cash plus cost.

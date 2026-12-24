@@ -71,6 +71,7 @@ import { fetchMarketQuote } from "@/lib/market-data/fetch-quote-client";
 import { formatBuyStrength, resolvePaperStartingBalance } from "@/lib/paper-trading/balance";
 import { refreshHoldingsLtpClientDetailed } from "@/lib/market-data/refresh-holdings-ltp";
 import { computePnlBreakdown } from "@/lib/portfolio/compute-portfolio";
+import { paperChargeAdjustmentTotal } from "@/lib/portfolio/historical-charge-reconciliation";
 import {
   attachFifoNetPnl,
   computeTradePeriodTotals,
@@ -214,6 +215,7 @@ export default function PaperTradingPage() {
   const { user } = useAuth();
   const [mounted, setMounted] = useState(false);
   const [balance, setBalance] = useState(INITIAL_BALANCE);
+  const [chargeAdjustmentTotal, setChargeAdjustmentTotal] = useState(0);
   const [holdings, setHoldings] = useState<Holding[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
 
@@ -322,7 +324,8 @@ export default function PaperTradingPage() {
         normalized,
         (state.holdings ?? []) as Holding[],
         state.balance ?? startBal,
-        startBal
+        startBal,
+        { chargeAdjustmentTotal: paperChargeAdjustmentTotal(state) }
       );
       const repairedBalance = pnlCheck.portfolio.balance;
       if (
@@ -342,6 +345,7 @@ export default function PaperTradingPage() {
         positions: state.positions ?? [],
         trades: normalized,
       });
+      setChargeAdjustmentTotal(paperChargeAdjustmentTotal(state));
       applyCloudState({
         balance: repairedBalance,
         holdings: (synced.holdings ?? []) as Holding[],
@@ -961,9 +965,10 @@ export default function PaperTradingPage() {
         normalizedTrades,
         holdings,
         balance,
-        startingBalance
+        startingBalance,
+        { chargeAdjustmentTotal }
       ),
-    [normalizedTrades, holdings, balance, startingBalance]
+    [normalizedTrades, holdings, balance, startingBalance, chargeAdjustmentTotal]
   );
   const portfolio = pnlBreakdown.portfolio;
 

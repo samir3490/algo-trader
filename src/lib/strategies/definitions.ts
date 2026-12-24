@@ -44,8 +44,6 @@ export interface StrategyDefinition {
   icon: React.ElementType;
   params: StrategyParam[];
   category: "basic" | "advanced";
-  /** Historical backtest win rate — educational only, not a guarantee */
-  winRate: number;
   riskLevel: RiskLevel;
   bestFor: string;
   feedback: string;
@@ -58,7 +56,6 @@ export const STRATEGY_DEFINITIONS: StrategyDefinition[] = [
     description: "Buy when short SMA crosses above long SMA",
     icon: TrendingUp,
     category: "basic",
-    winRate: 52,
     riskLevel: "Medium",
     bestFor: "Trending markets",
     feedback: "Simple and reliable; lags in choppy sideways markets.",
@@ -73,7 +70,6 @@ export const STRATEGY_DEFINITIONS: StrategyDefinition[] = [
     description: "Faster response using exponential moving averages",
     icon: Activity,
     category: "basic",
-    winRate: 54,
     riskLevel: "Medium",
     bestFor: "Momentum swings",
     feedback: "Reacts faster than SMA; more false signals in range-bound stocks.",
@@ -88,7 +84,6 @@ export const STRATEGY_DEFINITIONS: StrategyDefinition[] = [
     description: "Buy at oversold (30), sell at overbought (70)",
     icon: BarChart3,
     category: "basic",
-    winRate: 48,
     riskLevel: "Medium",
     bestFor: "Range-bound / mean-reverting stocks",
     feedback: "Works well in sideways markets; weak in strong trends.",
@@ -104,7 +99,6 @@ export const STRATEGY_DEFINITIONS: StrategyDefinition[] = [
     description: "Signal line crossover for trend detection",
     icon: LineChart,
     category: "basic",
-    winRate: 51,
     riskLevel: "Medium",
     bestFor: "Medium-term trends",
     feedback: "Good trend filter; combine with volume for fewer whipsaws.",
@@ -120,7 +114,6 @@ export const STRATEGY_DEFINITIONS: StrategyDefinition[] = [
     description: "Trade at band touches for mean reversion",
     icon: Layers,
     category: "basic",
-    winRate: 49,
     riskLevel: "Medium",
     bestFor: "Volatile range-bound stocks",
     feedback: "Mean reversion at bands; avoid during strong breakouts.",
@@ -135,7 +128,6 @@ export const STRATEGY_DEFINITIONS: StrategyDefinition[] = [
     description: "ATR-based trend follower with clear buy/sell flips",
     icon: ArrowUpDown,
     category: "advanced",
-    winRate: 56,
     riskLevel: "Medium",
     bestFor: "Strong directional trends",
     feedback: "Popular for swing trades; late entries but good trend capture.",
@@ -150,7 +142,6 @@ export const STRATEGY_DEFINITIONS: StrategyDefinition[] = [
     description: "%K/%D crossovers in overbought and oversold zones",
     icon: Gauge,
     category: "advanced",
-    winRate: 47,
     riskLevel: "High",
     bestFor: "Short-term reversals",
     feedback: "Sensitive on lower timeframes; pair with higher-TF trend filter.",
@@ -167,7 +158,6 @@ export const STRATEGY_DEFINITIONS: StrategyDefinition[] = [
     description: "Trade only when ADX confirms a strong trend",
     icon: Crosshair,
     category: "advanced",
-    winRate: 55,
     riskLevel: "Low",
     bestFor: "Filtering weak signals",
     feedback: "ADX does not show direction — use with MA or price action.",
@@ -179,10 +169,9 @@ export const STRATEGY_DEFINITIONS: StrategyDefinition[] = [
   {
     id: "vwap",
     name: "VWAP Reversion",
-    description: "Buy below VWAP, sell above — intraday institutional anchor",
+    description: "Buy below session VWAP, sell above — intraday institutional anchor",
     icon: Waves,
     category: "advanced",
-    winRate: 53,
     riskLevel: "Medium",
     bestFor: "Intraday (MIS) liquid large-caps",
     feedback: "Institutions watch VWAP; best on 5–15 min with high volume.",
@@ -197,7 +186,6 @@ export const STRATEGY_DEFINITIONS: StrategyDefinition[] = [
     description: "50/200 MA cross for long-term trend shifts",
     icon: Sparkles,
     category: "advanced",
-    winRate: 58,
     riskLevel: "Low",
     bestFor: "Positional / swing (daily)",
     feedback: "Fewer signals but higher conviction; slow to react.",
@@ -212,7 +200,6 @@ export const STRATEGY_DEFINITIONS: StrategyDefinition[] = [
     description: "Enter on break above N-day high with volume confirmation",
     icon: Box,
     category: "advanced",
-    winRate: 50,
     riskLevel: "High",
     bestFor: "Momentum breakouts",
     feedback: "High reward potential; many false breakouts without volume filter.",
@@ -227,7 +214,6 @@ export const STRATEGY_DEFINITIONS: StrategyDefinition[] = [
     description: "Fade extreme moves when price deviates from rolling mean",
     icon: RotateCcw,
     category: "advanced",
-    winRate: 46,
     riskLevel: "High",
     bestFor: "Range-bound large caps",
     feedback: "Dangerous in trends; tighten stops when ADX rises.",

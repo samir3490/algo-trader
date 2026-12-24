@@ -18,6 +18,9 @@ export async function persistPaperStateAdmin(
       holdings: paperState.holdings,
       positions: paperState.positions,
       trades,
+      chargeReconciliationV1: paperState.chargeReconciliationV1,
+      chargeReconciliationStatus: paperState.chargeReconciliationStatus,
+      chargeAdjustments: paperState.chargeAdjustments,
     });
     await db.doc(`users/${userId}/data/paperTrading`).set(
       {

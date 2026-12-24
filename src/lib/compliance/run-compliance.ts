@@ -31,6 +31,7 @@ import {
 import { applyMisSquareOffOnly } from "./mis-square-off";
 import { persistPaperStateAdmin } from "./paper-persist";
 import { persistNewPaperTradesAsOrdersAdmin } from "@/lib/portfolio/paper-order-record-server";
+import { paperChargeAdjustmentTotal } from "@/lib/portfolio/historical-charge-reconciliation";
 
 export interface ComplianceRunResult {
   ok: boolean;
@@ -79,7 +80,9 @@ export async function runDailyPnlForAllUsers(): Promise<ComplianceRunResult> {
         paper.trades ?? [],
         paper.holdings ?? [],
         paper.balance ?? startingBalance,
-        startingBalance
+        startingBalance,
+        new Date(),
+        paperChargeAdjustmentTotal(paper)
       );
 
       await sendDailyPnlEmail(report);

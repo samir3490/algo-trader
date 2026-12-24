@@ -77,4 +77,40 @@ describe("sanitizePaperTradingPayload", () => {
     });
     assert.equal(out.positions[0].peakPrice, 1591);
   });
+
+  it("persists a historical charge adjustment without rewriting trades", () => {
+    const out = sanitizePaperTradingPayload({
+      balance: 989_988.08,
+      holdings: [],
+      positions: [],
+      trades: [
+        {
+          id: "b1",
+          time: "t",
+          symbol: "TEST",
+          exchange: "NSE",
+          side: "BUY",
+          qty: 100,
+          price: 100,
+        },
+      ],
+      chargeReconciliationV1: true,
+      chargeReconciliationStatus: "applied",
+      chargeAdjustments: [
+        {
+          id: "charge-recon-v1",
+          time: "2026-12-24T00:00:00.000Z",
+          reason: "Historical paper charges were not deducted from cash",
+          charges: 11.92,
+          cashBefore: 990_000,
+          cashAfter: 989_988.08,
+          tradeCount: 1,
+          startingBalance: 1_000_000,
+        },
+      ],
+    });
+    assert.equal(out.chargeReconciliationV1, true);
+    assert.equal(out.chargeAdjustments?.[0]?.charges, 11.92);
+    assert.equal(out.trades[0]?.price, 100);
+  });
 });

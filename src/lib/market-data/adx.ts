@@ -14,11 +14,21 @@ function wilderSmooth(values: number[], period: number): number[] {
   return out;
 }
 
-/** Wilder ADX series aligned with input bars (NaN until warmed up). */
-export function computeADXSeries(bars: OHLC[], period = 14): number[] {
+export interface AdxDiPoint {
+  adx: number;
+  plusDi: number;
+  minusDi: number;
+}
+
+/** Wilder ADX, +DI, and −DI aligned with input bars (NaN until warmed up). */
+export function computeAdxDiSeries(bars: OHLC[], period = 14): AdxDiPoint[] {
   const n = bars.length;
-  const adxOut = new Array<number>(n).fill(NaN);
-  if (n < period * 2) return adxOut;
+  const out: AdxDiPoint[] = bars.map(() => ({
+    adx: NaN,
+    plusDi: NaN,
+    minusDi: NaN,
+  }));
+  if (n < period * 2 || period < 1) return out;
 
   const tr: number[] = [0];
   const plusDm: number[] = [0];
@@ -45,21 +55,40 @@ export function computeADXSeries(bars: OHLC[], period = 14): number[] {
   const dx: number[] = [];
   for (let i = 0; i < smoothTr.length; i++) {
     const trVal = smoothTr[i]!;
+    const barIndex = i + 1;
     if (trVal <= 0) {
+      dx[i] = 0;
+      out[barIndex] = { adx: NaN, plusDi: 0, minusDi: 0 };
+      continue;
+    }
+    const plusSmooth = smoothPlus[i];
+    const minusSmooth = smoothMinus[i];
+    if (!Number.isFinite(plusSmooth) || !Number.isFinite(minusSmooth)) {
       dx[i] = 0;
       continue;
     }
-    const plusDi = (100 * smoothPlus[i]!) / trVal;
-    const minusDi = (100 * smoothMinus[i]!) / trVal;
+    const plusDi = (100 * plusSmooth!) / trVal;
+    const minusDi = (100 * minusSmooth!) / trVal;
     const denom = plusDi + minusDi;
     dx[i] = denom > 0 ? (100 * Math.abs(plusDi - minusDi)) / denom : 0;
+    out[barIndex] = { adx: NaN, plusDi, minusDi };
   }
 
   const smoothDx = wilderSmooth(dx, period);
   for (let i = 0; i < smoothDx.length; i++) {
-    adxOut[i + period] = smoothDx[i]!;
+    const adx = smoothDx[i];
+    if (!Number.isFinite(adx)) continue;
+    const barIndex = i + 1;
+    const point = out[barIndex];
+    if (!point) continue;
+    point.adx = adx!;
   }
-  return adxOut;
+  return out;
+}
+
+/** Wilder ADX series aligned with input bars (NaN until warmed up). */
+export function computeADXSeries(bars: OHLC[], period = 14): number[] {
+  return computeAdxDiSeries(bars, period).map((point) => point.adx);
 }
 
 export function latestADX(bars: OHLC[], period = 14): number | null {

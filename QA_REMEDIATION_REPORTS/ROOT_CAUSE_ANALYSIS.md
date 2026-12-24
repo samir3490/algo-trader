@@ -34,4 +34,4 @@ The order engine merged an add-on buy into an open lot without checking that the
 Cron could overlap because nothing recorded an in-progress scan. The strategy cron now takes a six-minute Firestore lease and releases it in `finally`. The lease predicate is unit-tested. The Firestore transaction was not executed in this environment.
 
 ## BUG-015
-This is a strategy-definition issue, not a failed calculation in the paper ledger. Rewriting Supertrend, ADX, Stochastic, or VWAP changes when signals fire. That change was not made without approval.
+Supertrend used one bar's ATR band, ADX used a directional proxy, Stochastic ignored %D, and VWAP averaged a lookback window. Those formulas are now the standard trailing Supertrend, Wilder ADX with +DI/−DI, %K/%D stochastic, and session VWAP. Hardcoded definition win rates were removed. Signal frequency changes. Profitability is not claimed.

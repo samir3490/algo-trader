@@ -2,6 +2,11 @@ import {
   antiChurnSettingsPersistPatch,
   normalizeAppSettings,
 } from "@/lib/settings/normalize-settings";
+import { migrateChargeAndDailyLossDefaults } from "@/lib/settings/charge-daily-loss-migration";
+import {
+  paperChargeAdjustmentTotal,
+  reconcileHistoricalPaperCharges,
+} from "@/lib/portfolio/historical-charge-reconciliation";
 import { PAPER_TRADE_HISTORY_LIMIT } from "@/lib/paper-trades/history-limit";
 import { initializeApp, getApps } from "firebase/app";
 import { getAuth } from "firebase/auth";
@@ -56,6 +61,17 @@ export type {
 
 import type { ExitReason, PaperPosition } from "@/lib/portfolio/types";
 
+export interface PaperChargeAdjustment {
+  id: string;
+  time: string;
+  reason: string;
+  charges: number;
+  cashBefore: number;
+  cashAfter: number;
+  tradeCount: number;
+  startingBalance: number;
+}
+
 export interface PaperTradingState {
   balance: number;
   /** Aggregated view — synced from open positions. */
@@ -64,6 +80,11 @@ export interface PaperTradingState {
   positions?: PaperPosition[];
   trades: PaperTrade[];
   updatedAt?: any;
+  /** One-shot historical charge reconciliation has finished. */
+  chargeReconciliationV1?: boolean;
+  chargeReconciliationStatus?: "applied" | "already_net" | "reapplied" | "unresolved" | "unchanged";
+  /** Separate cash adjustments. Historical fills are not rewritten. */
+  chargeAdjustments?: PaperChargeAdjustment[];
 }
 
 export interface PaperHolding {
@@ -135,11 +156,27 @@ export async function getPaperTradingState(): Promise<
       } else if (updatedAt?.seconds) {
         cloudUpdatedAtMs = updatedAt.seconds * 1000;
       }
-      return {
+      const loaded: PaperTradingState = {
         balance: data.balance ?? INITIAL_BALANCE,
         holdings: data.holdings ?? [],
         positions: data.positions ?? [],
         trades: data.trades ?? [],
+        chargeReconciliationV1: data.chargeReconciliationV1 === true,
+        chargeReconciliationStatus: data.chargeReconciliationStatus,
+        chargeAdjustments: Array.isArray(data.chargeAdjustments)
+          ? data.chargeAdjustments
+          : [],
+      };
+      const settings = await getSettings();
+      const reconciled = reconcileHistoricalPaperCharges(
+        loaded,
+        resolvePaperStartingBalance(settings)
+      );
+      if (reconciled.changed) {
+        await savePaperTradingState(reconciled.state).catch(() => {});
+      }
+      return {
+        ...reconciled.state,
         cloudUpdatedAtMs,
       };
     }
@@ -153,10 +190,14 @@ export async function savePaperTradingState(state: PaperTradingState): Promise<v
   try {
     const ref = doc(db, "users", getUserId(), "data", "paperTrading");
     const payload = sanitizePaperTradingPayload(state);
-    await setDoc(ref, {
-      ...payload,
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(
+      ref,
+      {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
   } catch (e) {
     console.error("Error saving paper trading state:", e);
     throw e;
@@ -512,6 +553,8 @@ export interface AppSettings {
   liveMaxHoldDays?: number;
   liveNoProgressDays?: number;
   liveNoProgressMinPct?: number;
+  /** One-shot migration of stored charge and daily-loss defaults. */
+  chargeAndDailyLossDefaultsV1?: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -615,9 +658,12 @@ export async function getSettings(): Promise<AppSettings> {
         ...DEFAULT_SETTINGS,
         ...raw,
       } as AppSettings;
-      const after = normalizeAppSettings(before);
+      const normalized = normalizeAppSettings(before);
+      const migrated = migrateChargeAndDailyLossDefaults(raw, normalized);
+      const after = migrated.settings;
       const patch: Partial<AppSettings> & Record<string, unknown> = {
         ...(antiChurnSettingsPersistPatch(before, after) ?? {}),
+        ...(migrated.patch ?? {}),
       };
       // One-shot: allow buys with fewer than 3 strategy signals.
       if (raw.minBuySignalsRelaxedV1 !== true) {

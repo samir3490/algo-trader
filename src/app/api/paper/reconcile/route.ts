@@ -26,6 +26,11 @@ async function loadPaperAndOrders(userId: string) {
     holdings: paperData.holdings ?? [],
     positions: paperData.positions ?? [],
     trades: paperData.trades ?? [],
+    chargeReconciliationV1: paperData.chargeReconciliationV1 === true,
+    chargeReconciliationStatus: paperData.chargeReconciliationStatus,
+    chargeAdjustments: Array.isArray(paperData.chargeAdjustments)
+      ? paperData.chargeAdjustments
+      : [],
   };
 
   const orders: OrderRecord[] =

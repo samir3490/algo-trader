@@ -1,4 +1,9 @@
-import type { PaperHolding, PaperTrade, PaperTradingState } from "@/lib/firebase";
+import type {
+  PaperChargeAdjustment,
+  PaperHolding,
+  PaperTrade,
+  PaperTradingState,
+} from "@/lib/firebase";
 import type { PaperPosition } from "@/lib/portfolio/types";
 import { sanitizeForFirestore } from "@/lib/audit/sanitize-audit";
 import { capPaperTradeHistory } from "@/lib/paper-trades/history-limit";
@@ -14,11 +19,17 @@ export function sanitizePaperTradingPayload(state: {
   holdings?: PaperHolding[];
   positions?: PaperPosition[];
   trades?: PaperTrade[];
+  chargeReconciliationV1?: boolean;
+  chargeReconciliationStatus?: PaperTradingState["chargeReconciliationStatus"];
+  chargeAdjustments?: PaperChargeAdjustment[];
 }): {
   balance: number;
   holdings: PaperHolding[];
   positions: PaperPosition[];
   trades: PaperTrade[];
+  chargeReconciliationV1?: boolean;
+  chargeReconciliationStatus?: PaperTradingState["chargeReconciliationStatus"];
+  chargeAdjustments?: PaperChargeAdjustment[];
 } {
   const holdings = (state.holdings ?? []).slice(0, 200).map((h) => ({
     symbol: String(h.symbol ?? "").trim().toUpperCase(),
@@ -109,16 +120,37 @@ export function sanitizePaperTradingPayload(state: {
     return row;
   });
 
+  const adjustments = (state.chargeAdjustments ?? []).slice(0, 20).map((row) => ({
+    id: String(row.id ?? "charge-recon-v1"),
+    time: String(row.time ?? ""),
+    reason: String(row.reason ?? ""),
+    charges: finiteNumber(row.charges),
+    cashBefore: finiteNumber(row.cashBefore),
+    cashAfter: finiteNumber(row.cashAfter),
+    tradeCount: finiteNumber(row.tradeCount),
+    startingBalance: finiteNumber(row.startingBalance),
+  }));
+
   return sanitizeForFirestore({
     balance: finiteNumber(state.balance),
     holdings,
     positions,
     trades,
+    ...(state.chargeReconciliationV1 === true
+      ? { chargeReconciliationV1: true }
+      : {}),
+    ...(state.chargeReconciliationStatus
+      ? { chargeReconciliationStatus: state.chargeReconciliationStatus }
+      : {}),
+    ...(adjustments.length > 0 ? { chargeAdjustments: adjustments } : {}),
   }) as {
     balance: number;
     holdings: PaperHolding[];
     positions: PaperPosition[];
     trades: PaperTrade[];
+    chargeReconciliationV1?: boolean;
+    chargeReconciliationStatus?: PaperTradingState["chargeReconciliationStatus"];
+    chargeAdjustments?: PaperChargeAdjustment[];
   };
 }
 

@@ -4,12 +4,9 @@
 
 | Suite | Result |
 | --- | --- |
-| `npm test` | 299 passed, 0 failed |
-| Test files omitted from `npm test` | 33 passed, 0 failed |
+| `npm test` | 311 passed, 0 failed |
 | `npx tsx QA_REPORTS/audit-runner.ts` | 135 cases, 133 passed, 2 failed |
-| Charged round trip and partial exit scripts | cash matched the independent charge oracle |
-
-Omitted files executed: `types`, `monthly-live-performance`, `broker-lots`, `live-order-record`, `load-live-fills`, `exit-label`, `fetch-governance-signals`, `issue-size`, `paper-buy`, `parse-financials`.
+| Historical charge fixture | ₹11.92 posted once; fill unchanged |
 
 ## Original audit comparison
 
@@ -22,6 +19,8 @@ Remaining runner results:
 - `FIN-PORTFOLIO-VALUE-DEF`: `portfolioValue` is cash plus cost by design. Dashboard equity uses `currentValue`. Not treated as a cash-math defect.
 - `RISK-TRAIL-BEFORE-STOP`: a trailing exit after a higher peak is the trailing rule. Reclassified in the original audit. Not a product defect.
 
+VWAP cases on the runner's daily synthetic series now hold, because each daily bar is its own session and close sits near that session's typical price. Those cases still pass: they require evaluation without throwing.
+
 ## New regression coverage
 
 - Partial exit and second partial exit
@@ -33,15 +32,18 @@ Remaining runner results:
 - 2026 and 2027 holidays
 - Risk exit skipped when no fresh executable price is available
 - Scan lease predicate
+- Standard Supertrend flip, stochastic %D, Wilder ADX direction, and session VWAP reset
+- One-shot settings migration, including a later user override
+- Historical charge adjustment that does not rewrite the fill or deduct twice
 
 ## Typecheck
 
-`npx tsc --noEmit` still reports pre-existing fixture type errors in test files. Application sources changed in this remediation did not add type errors after the trail-audit and paper-order await fixes.
+`npx tsc --noEmit` was not re-run as a release gate. Earlier remediation left pre-existing fixture type errors in test files.
 
 ## Not executed
 
 - Signed-in browser flows
-- Production HTTP probes of the new auth checks, because this branch is not deployed
+- Production Firestore read of migrated settings or reconciled cash
 - Firestore scan-lock transaction
 - Live broker order, timeout, or token-expiry tests
 - Real order placement

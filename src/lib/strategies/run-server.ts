@@ -41,6 +41,11 @@ import { detectStrategyConflicts } from "@/lib/portfolio/conflict-detector";
 import { resolvePaperStartingBalance, formatBuyStrength } from "@/lib/paper-trading/balance";
 import { computePnlBreakdown } from "@/lib/portfolio/compute-portfolio";
 import {
+  paperChargeAdjustmentTotal,
+  reconcileHistoricalPaperCharges,
+} from "@/lib/portfolio/historical-charge-reconciliation";
+import { migrateChargeAndDailyLossDefaults } from "@/lib/settings/charge-daily-loss-migration";
+import {
   capPaperTradeHistory,
   PAPER_TRADE_HISTORY_LIMIT,
 } from "@/lib/paper-trades/history-limit";
@@ -282,12 +287,25 @@ async function loadPaperState(db: Firestore, userId: string): Promise<PaperTradi
   }
   const data = snap.data()!;
   const settings = await loadUserSettings(db, userId);
-  return {
+  const loaded: PaperTradingState = {
     balance: data.balance ?? resolvePaperStartingBalance(settings),
     holdings: data.holdings ?? [],
     positions: data.positions ?? [],
     trades: data.trades ?? [],
+    chargeReconciliationV1: data.chargeReconciliationV1 === true,
+    chargeReconciliationStatus: data.chargeReconciliationStatus,
+    chargeAdjustments: Array.isArray(data.chargeAdjustments)
+      ? data.chargeAdjustments
+      : [],
   };
+  const reconciled = reconcileHistoricalPaperCharges(
+    loaded,
+    resolvePaperStartingBalance(settings)
+  );
+  if (reconciled.changed) {
+    await persistPaperState(db, userId, reconciled.state);
+  }
+  return reconciled.state;
 }
 
 async function loadRecentOrders(
@@ -346,6 +364,9 @@ async function persistPaperState(
       holdings: paperState.holdings,
       positions: paperState.positions,
       trades,
+      chargeReconciliationV1: paperState.chargeReconciliationV1,
+      chargeReconciliationStatus: paperState.chargeReconciliationStatus,
+      chargeAdjustments: paperState.chargeAdjustments,
     });
     await db.doc(`users/${userId}/data/paperTrading`).set(
       {
@@ -377,7 +398,9 @@ async function loadUserSettings(
     ...DEFAULT_SETTINGS,
     ...raw,
   } as AppSettings;
-  const after = normalizeAppSettings(before);
+  const normalized = normalizeAppSettings(before);
+  const migrated = migrateChargeAndDailyLossDefaults(raw, normalized);
+  const after = migrated.settings;
 
   // One-shot: when server live trading is enabled, turn the user kill switch ON
   // once so BUY/SELL can run during market hours. Kill switch still works after.
@@ -453,6 +476,7 @@ async function loadUserSettings(
     ...(bootstrapPatch ?? {}),
     ...(relaxMinSignals ?? {}),
     ...(forceTrailing ?? {}),
+    ...(migrated.patch ?? {}),
   };
   if (Object.keys(patch).length > 0) {
     try {
@@ -894,7 +918,8 @@ export async function runStrategiesForUser(
     paperState.trades ?? [],
     paperState.holdings ?? [],
     paperState.balance ?? startBal,
-    startBal
+    startBal,
+    { chargeAdjustmentTotal: paperChargeAdjustmentTotal(paperState) }
   );
   const cashRepaired = pnlCheck.cashRepaired;
   if (cashRepaired) {

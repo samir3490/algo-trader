@@ -26,9 +26,12 @@ export function buildDailyPnlReport(
   holdings: PortfolioHolding[],
   balance: number,
   startingBalance: number,
-  now = new Date()
+  now = new Date(),
+  chargeAdjustmentTotal = 0
 ): DailyPnlReport {
-  const breakdown = computePnlBreakdown(trades, holdings, balance, startingBalance);
+  const breakdown = computePnlBreakdown(trades, holdings, balance, startingBalance, {
+    chargeAdjustmentTotal,
+  });
   const today = todayDateKeyIST(now);
   const todayTrades = trades.filter((t) => {
     const d =

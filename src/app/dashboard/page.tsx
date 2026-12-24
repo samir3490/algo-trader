@@ -40,6 +40,7 @@ import {
   portfolioChartPeriodLabel,
   type PortfolioChartPeriod,
 } from "@/lib/portfolio/compute-portfolio";
+import { paperChargeAdjustmentTotal } from "@/lib/portfolio/historical-charge-reconciliation";
 import {
   computeTradePeriodTotals,
   resolveTradeDateRange,
@@ -75,6 +76,7 @@ interface PaperState {
   balance: number;
   holdings: Holding[];
   trades: Trade[];
+  chargeAdjustments?: { charges: number }[];
 }
 
 const PAPER_STORAGE_KEY = "paper_trading_state";
@@ -145,7 +147,8 @@ export default function DashboardPage() {
           normalizedTrades,
           (fsState.holdings ?? []) as Holding[],
           fsState.balance ?? startBal,
-          startBal
+          startBal,
+          { chargeAdjustmentTotal: paperChargeAdjustmentTotal(fsState) }
         );
         const paperWithTrades = {
           ...fsState,
@@ -223,7 +226,8 @@ export default function DashboardPage() {
     normalizedTradesForPnl,
     paperState.holdings,
     paperState.balance,
-    startingBalance
+    startingBalance,
+    { chargeAdjustmentTotal: paperChargeAdjustmentTotal(paperState) }
   );
   const { portfolio, realizedPnl, allTimePnlPercent } = pnl;
   const invested = portfolio.invested;

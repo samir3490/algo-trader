@@ -37,6 +37,16 @@ Commit `1c65470` on `fix/qa-remediation`. No production deploy.
 - `src/lib/risk/paper-risk-guard.test.ts`
 - `QA_REPORTS/audit-runner.ts` now executes holiday, stop, and next-bar checks instead of hardcoded failures.
 
+## Approved indicator, settings, and charge follow-up
+
+- `src/lib/market-data/supertrend.ts`, `stochastic.ts`, `vwap.ts`, and `adx.ts`: standard indicator series.
+- `src/lib/strategies/evaluate-by-type.ts`: Supertrend flips, stochastic %K/%D crosses, ADX with DI crosses, session VWAP.
+- `src/lib/strategies/definitions.ts`: hardcoded win rates removed.
+- `src/lib/settings/charge-daily-loss-migration.ts`: one-shot stored settings migration.
+- `src/lib/portfolio/historical-charge-reconciliation.ts`: adjusting entries for unpaid historical paper charges.
+- Paper loaders and sanitizers persist the reconciliation flag and adjustment without rewriting fills.
+
 ## Intentionally unchanged
 
-Strategy indicator formulas and definition win rates. Stored user settings. Historical trades.
+Historical fill rows. Paper starting capital. Strategy records. Live order placement.
+
