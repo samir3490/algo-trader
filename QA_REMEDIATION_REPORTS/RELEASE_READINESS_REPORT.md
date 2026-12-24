@@ -1,8 +1,8 @@
 # Release Readiness Report
 
-Verdict: **ready to deploy for paper use, with production ledger verification still pending. Not cleared for real-money use.**
+Verdict: **deployed for paper use at commit `971230f`. Production ledger migration is pending the next settings or paper load. Not cleared for real-money use.**
 
-Live trading was not enabled by this change. No real orders were placed.
+This deploy did not place real orders. Production `ENABLE_LIVE_TRADING` was already true before the deploy and was left unchanged.
 
 ## Acceptance criteria
 

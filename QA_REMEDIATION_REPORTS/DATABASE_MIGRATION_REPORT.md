@@ -23,6 +23,6 @@ On the next paper-book load, historical charges are reconciled once when cash ca
 - If cash matches neither, cash is unchanged and the status is unresolved
 - Existing trade rows keep their stored price, quantity, and charge fields
 
-## Not done from this machine
+## Production
 
-Production Firestore was not read. The local environment has no Firebase admin credential. The migration therefore waits for the deployed loaders.
+Deployed commit `971230f` contains these loaders. Production Firestore was not read from this machine because the pulled admin credential was empty. The first signed-in settings load, paper load, or strategy-user cron that uses the admin loaders applies the migration.

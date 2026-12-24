@@ -46,7 +46,7 @@ A posted adjustment is excluded from the upward cash repair, so a gross FIFO tot
 
 ## Production books
 
-Production Firestore was not readable from this machine because the admin credential is not in the local environment. After deploy, the next paper-book load applies the same reconciliation and records `chargeAdjustments` on the paper document.
+Production Firestore was not readable from this machine because the pulled admin credential was empty. Deployed commit `971230f` applies the same reconciliation on the next paper-book load and records `chargeAdjustments` without editing fills.
 
 ## Not reconciled
 

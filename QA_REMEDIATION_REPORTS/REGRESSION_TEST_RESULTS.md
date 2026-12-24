@@ -42,8 +42,9 @@ VWAP cases on the runner's daily synthetic series now hold, because each daily b
 
 ## Not executed
 
-- Signed-in browser flows
-- Production Firestore read of migrated settings or reconciled cash
+- Signed-in browser flows. Production dashboard redirects to Google sign-in.
+- Production Firestore read of migrated settings or reconciled cash. The pulled admin credential was empty.
+- Production version probe: `971230f` on `master`. Unauthenticated scan POST, backtest, paper portfolio, and logs returned 401.
 - Firestore scan-lock transaction
 - Live broker order, timeout, or token-expiry tests
 - Real order placement

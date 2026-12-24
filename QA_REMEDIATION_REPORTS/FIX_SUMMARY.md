@@ -57,4 +57,6 @@ Live trading was not enabled by this work. No real orders were placed. Historica
 
 ## Production application
 
-Settings migration and charge reconciliation run when settings or the paper book are loaded after deploy. This environment has no local Firebase admin credential, so production documents were not read or written from this machine before deploy.
+Production `https://algo-trader-umber.vercel.app/api/version` reports commit `971230f` on `master`. Unauthenticated scan, backtest, paper portfolio, and logs requests return 401. The dashboard redirects to Google sign-in.
+
+Settings migration and charge reconciliation run when the deployed loaders read settings or the paper book. A local pull of the production Firebase admin credential returned an empty value, so production documents were not read or written from this machine. No real orders were placed by this deploy.

@@ -3,10 +3,10 @@
 ## Applied in code, production books not read here
 
 ### Stored settings migration
-The one-shot migration is implemented on client settings load, strategy-server settings load, and admin settings load. Production documents are updated the next time those loaders run after deploy. This machine has no `FIREBASE_SERVICE_ACCOUNT_JSON`, so the production before-and-after values were not exported here.
+The one-shot migration is implemented on client settings load, strategy-server settings load, and admin settings load. Production commit `971230f` contains those loaders. The pulled production admin credential was empty, so the production before-and-after values were not exported here. The next settings load applies the migration.
 
 ### Historical charge reconciliation
-The adjusting-entry process is implemented. It runs on paper-book load. Accounts whose cash matches neither gross turnover nor charge-adjusted cash are left unchanged and marked unresolved. Production ledgers were not read from this machine.
+The adjusting-entry process is implemented and deployed. It runs on paper-book load. Accounts whose cash matches neither gross turnover nor charge-adjusted cash are left unchanged and marked unresolved. Production ledgers were not read from this machine.
 
 ## Fixed but not verified
 
