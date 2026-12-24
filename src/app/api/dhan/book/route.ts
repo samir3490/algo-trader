@@ -87,14 +87,42 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const [fundsRes, holdings, positions, orders] = await Promise.all([
-      dhanGetFundLimits(token),
-      dhanGetHoldings(token),
-      dhanGetPositions(token),
-      dhanListOrders(token),
-    ]);
+    const [fundsRes, holdingsResult, positionsResult, ordersResult] =
+      await Promise.all([
+        dhanGetFundLimits(token),
+        dhanGetHoldings(token)
+          .then((rows) => ({ ok: true as const, rows, message: "" }))
+          .catch((e: unknown) => ({
+            ok: false as const,
+            rows: [],
+            message: e instanceof Error ? e.message : "Dhan holdings failed",
+          })),
+        dhanGetPositions(token)
+          .then((rows) => ({ ok: true as const, rows, message: "" }))
+          .catch((e: unknown) => ({
+            ok: false as const,
+            rows: [],
+            message: e instanceof Error ? e.message : "Dhan positions failed",
+          })),
+        dhanListOrders(token)
+          .then((rows) => ({ ok: true as const, rows, message: "" }))
+          .catch((e: unknown) => ({
+            ok: false as const,
+            rows: [],
+            message: e instanceof Error ? e.message : "Dhan orders failed",
+          })),
+      ]);
+    const holdings = holdingsResult.rows;
+    const positions = positionsResult.rows;
+    const orders = ordersResult.rows;
 
-    if (!fundsRes.ok && holdings.length === 0 && positions.length === 0) {
+    if (
+      !fundsRes.ok &&
+      holdings.length === 0 &&
+      positions.length === 0 &&
+      !holdingsResult.ok &&
+      !positionsResult.ok
+    ) {
       return NextResponse.json({
         connected: false,
         broker: "dhan",
@@ -124,6 +152,9 @@ export async function GET(request: NextRequest) {
         openingBalance: 0,
         withdrawable: 0,
       },
+      holdingsError: holdingsResult.ok ? undefined : holdingsResult.message,
+      positionsError: positionsResult.ok ? undefined : positionsResult.message,
+      ordersError: ordersResult.ok ? undefined : ordersResult.message,
       holdings: holdings
         .filter((h) => h.qty > 0)
         .map((h) => {

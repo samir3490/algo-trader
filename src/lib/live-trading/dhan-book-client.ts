@@ -11,6 +11,9 @@ export interface DhanBookPayload {
   holdings?: unknown[];
   positions?: { net?: unknown[] };
   orders?: unknown[];
+  holdingsError?: string;
+  positionsError?: string;
+  ordersError?: string;
 }
 
 const BOOK_TTL_MS = 4000;
@@ -49,6 +52,16 @@ export async function fetchSharedDhanBook(
   } finally {
     inflight = null;
   }
+}
+
+export function dhanBookPositionsError(book: {
+  positionsError?: string;
+}): string {
+  return String(book.positionsError || "").trim();
+}
+
+export function dhanBookHoldingsError(book: { holdingsError?: string }): string {
+  return String(book.holdingsError || "").trim();
 }
 
 const DHAN_IDS_KEY = "live-dhan-order-ids";

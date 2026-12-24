@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  confirmSavedDhanFill,
   dedupeLiveOrders,
   mergeBrokerDayBookWithHistory,
   normalizeBrokerOrderId,
@@ -106,5 +107,48 @@ describe("mergeBrokerDayBookWithHistory", () => {
     ]);
     assert.equal(merged.length, 1);
     assert.equal(merged[0].orderId, "kite-1");
+  });
+});
+
+describe("confirmSavedDhanFill", () => {
+  const traded = new Set(["112111182198"]);
+
+  it("hides a saved Dhan buy that trade history does not confirm", () => {
+    const result = confirmSavedDhanFill({
+      orderId: "live-999",
+      time: "2026-12-23T11:00:00+05:30",
+      date: "2026-12-23",
+      status: "COMPLETE",
+      tradeHistoryOk: true,
+      tradedOrderIds: traded,
+      lookbackStart: "2026-09-25",
+    });
+    assert.equal(result.keep, false);
+  });
+
+  it("keeps a saved Dhan buy that trade history confirms", () => {
+    const result = confirmSavedDhanFill({
+      orderId: "112111182198",
+      time: "2026-12-23T11:00:00+05:30",
+      date: "2026-12-23",
+      status: "PENDING",
+      tradeHistoryOk: true,
+      tradedOrderIds: traded,
+      lookbackStart: "2026-09-25",
+    });
+    assert.equal(result.keep, true);
+    assert.equal(result.status, "COMPLETE");
+  });
+
+  it("keeps saved history when the trade-history read failed", () => {
+    const result = confirmSavedDhanFill({
+      orderId: "999",
+      date: "2026-12-23",
+      status: "COMPLETE",
+      tradeHistoryOk: false,
+      tradedOrderIds: new Set(),
+      lookbackStart: "2026-09-25",
+    });
+    assert.equal(result.keep, true);
   });
 });

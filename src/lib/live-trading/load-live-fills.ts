@@ -11,6 +11,7 @@ import {
   type LiveOrderBroker,
 } from "@/lib/live-trading/live-order-broker";
 import {
+  confirmSavedDhanFill,
   mergeBrokerDayBookWithHistory,
   normalizeBrokerOrderId,
 } from "@/lib/live-trading/merge-live-orders";
@@ -139,25 +140,62 @@ function orderIndex(orders: OrderRecord[]): Map<string, OrderRecord> {
   );
 }
 
-function mapHistoryRows(orders: OrderRecord[]): RawLiveRow[] {
-  return orders.map((order) => ({
-    orderId: normalizeBrokerOrderId(order.orderId, order.id),
-    id: order.id,
-    time: normalizeKiteTimestamp(order.time || order.date || ""),
-    date: order.date,
-    symbol: order.symbol,
-    exchange: order.exchange || "NSE",
-    side: order.side,
-    qty: order.qty,
-    price: order.price,
-    status: order.status || "COMPLETE",
-    strategyName: inferLiveStrategyName(order.strategyName, order.reason),
-    reason: order.reason,
-    product: order.product || "CNC",
-    entryPrice: typeof order.entryPrice === "number" ? order.entryPrice : undefined,
-    netPnl: typeof order.netPnl === "number" ? order.netPnl : undefined,
-    fromHistory: true,
-  }));
+function mapHistoryRows(
+  orders: OrderRecord[],
+  dhanConfirm?: {
+    tradeHistoryOk: boolean;
+    tradedOrderIds: ReadonlySet<string>;
+  }
+): RawLiveRow[] {
+  const rows: RawLiveRow[] = [];
+  for (const order of orders) {
+    const confirmed = dhanConfirm
+      ? confirmSavedDhanFill({
+          orderId: order.orderId,
+          id: order.id,
+          time: order.time,
+          date: order.date,
+          status: order.status,
+          tradeHistoryOk: dhanConfirm.tradeHistoryOk,
+          tradedOrderIds: dhanConfirm.tradedOrderIds,
+        })
+      : { keep: true, status: order.status || "COMPLETE" };
+    if (!confirmed.keep) continue;
+    rows.push({
+      orderId: normalizeBrokerOrderId(order.orderId, order.id),
+      id: order.id,
+      time: normalizeKiteTimestamp(order.time || order.date || ""),
+      date: order.date,
+      symbol: order.symbol,
+      exchange: order.exchange || "NSE",
+      side: order.side,
+      qty: order.qty,
+      price: order.price,
+      status: confirmed.status || order.status || "COMPLETE",
+      strategyName: inferLiveStrategyName(order.strategyName, order.reason),
+      reason: order.reason,
+      product: order.product || "CNC",
+      entryPrice:
+        typeof order.entryPrice === "number" ? order.entryPrice : undefined,
+      netPnl: typeof order.netPnl === "number" ? order.netPnl : undefined,
+      fromHistory: true,
+    });
+  }
+  return rows;
+}
+
+function filledOrderQty(order: {
+  filled_quantity?: unknown;
+  quantity?: unknown;
+  status?: unknown;
+}): number {
+  const filled = Number(order.filled_quantity) || 0;
+  if (filled > 0) return filled;
+  const status = String(order.status || "").toUpperCase();
+  if (/TRADED|COMPLETE|FILLED|EXECUTED/.test(status)) {
+    return Number(order.quantity) || 0;
+  }
+  return 0;
 }
 
 /**
@@ -181,17 +219,28 @@ export async function loadLiveFillsClient(
 
   const liveFs = liveFsRaw.filter(isLiveOrderRecord);
   const dhanOrderIds = new Set<string>();
+  const tradedOrderIds = new Set<string>();
+  let tradeHistoryOk = false;
   if (dhanIdsRes?.ok) {
     const dhanIdsBody = await dhanIdsRes.json().catch(() => ({ orderIds: [] }));
     for (const id of dhanIdsBody.orderIds || []) {
       const orderId = String(id || "").trim();
       if (orderId) dhanOrderIds.add(orderId);
     }
+    for (const id of dhanIdsBody.tradedOrderIds || []) {
+      const orderId = String(id || "").trim();
+      if (orderId) tradedOrderIds.add(orderId);
+    }
+    tradeHistoryOk = dhanIdsBody.tradeHistoryOk === true;
   }
   const dhanBook = dhanBookRes?.ok
     ? await dhanBookRes.json().catch(() => ({ connected: false, orders: [] }))
     : { connected: false, orders: [] };
-  const dhanBookLoaded = Boolean(dhanBookRes?.ok && dhanBook.connected);
+  const dhanBookLoaded = Boolean(
+    dhanBookRes?.ok &&
+      dhanBook.connected &&
+      !String(dhanBook.ordersError || "").trim()
+  );
   for (const order of dhanBook.orders || []) {
     const orderId = String(order.order_id || "").trim();
     if (orderId) dhanOrderIds.add(orderId);
@@ -315,7 +364,7 @@ export async function loadLiveFillsClient(
         symbol,
         exchange: o.exchange || fs?.exchange || "NSE",
         side: o.transaction_type,
-        qty: Number(o.filled_quantity || o.quantity) || 0,
+        qty: filledOrderQty(o),
         price: dhanPx > 0 ? dhanPx : fsPx,
         status: o.status,
         strategyName: inferLiveStrategyName(
@@ -340,7 +389,10 @@ export async function loadLiveFillsClient(
     }),
     ...mergeBrokerDayBookWithHistory({
       brokerOrders: dhanRows,
-      historyOrders: mapHistoryRows(dhanHistory),
+      historyOrders: mapHistoryRows(dhanHistory, {
+        tradeHistoryOk,
+        tradedOrderIds,
+      }),
       brokerBookLoaded: dhanBookLoaded,
     }),
   ];

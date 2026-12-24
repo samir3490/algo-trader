@@ -171,14 +171,16 @@ async function loadDhanLiveBook(
 
   const positions: LivePositionLike[] = [];
   const holdings: LiveHoldingLike[] = [];
+  let bookReadError = "";
 
   try {
     for (const p of await dhanGetPositions(token)) {
       if (p.qty <= 0) continue;
       positions.push({ qty: p.qty, avgPrice: p.avgPrice });
     }
-  } catch {
-    /* holdings still useful */
+  } catch (e) {
+    bookReadError =
+      e instanceof Error ? e.message : "Dhan positions could not be read";
   }
 
   try {
@@ -190,8 +192,25 @@ async function loadDhanLiveBook(
         avgPrice: h.avgPrice,
       });
     }
-  } catch {
-    /* ignore */
+  } catch (e) {
+    bookReadError =
+      bookReadError ||
+      (e instanceof Error ? e.message : "Dhan holdings could not be read");
+  }
+
+  if (bookReadError) {
+    return {
+      ok: false,
+      broker: "dhan",
+      message: bookReadError,
+      positions: [],
+      holdings: [],
+      openSymbols: new Set(),
+      openCount: 0,
+      deployed: 0,
+      tradesToday: 0,
+      buyNotionalToday: 0,
+    };
   }
 
   const quotaSnap = await db.doc(`users/${appUserId}/data/liveTrading`).get();

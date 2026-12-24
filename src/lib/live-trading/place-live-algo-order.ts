@@ -29,8 +29,10 @@ import {
   type BrokerLot,
 } from "@/lib/live-trading/broker-lots";
 import {
+  dhanAwaitOrderFill,
   dhanGetHoldings,
   dhanGetPositions,
+  dhanListOrders,
   dhanPlaceMarketOrder,
 } from "@/lib/brokers/dhan/client";
 import { resolveLiveBrokerList } from "@/lib/brokers/resolve-active";
@@ -77,20 +79,35 @@ async function resolveDhanSellLot(
   accessToken: string,
   symbol: string,
   product?: string
-): Promise<BrokerLot | null> {
+): Promise<{ lot: BrokerLot | null; readFailed: boolean; message?: string }> {
   const creds = { clientId, accessToken };
   const lots: BrokerLot[] = [];
+  let positionsFailed = false;
+  let holdingsFailed = false;
+  let message = "";
   try {
     lots.push(...(await dhanGetPositions(creds)));
-  } catch {
-    /* holdings may still work */
+  } catch (e) {
+    positionsFailed = true;
+    message = e instanceof Error ? e.message : "Dhan positions failed";
   }
   try {
     lots.push(...(await dhanGetHoldings(creds)));
-  } catch {
-    /* ignore */
+  } catch (e) {
+    holdingsFailed = true;
+    message = e instanceof Error ? e.message : "Dhan holdings failed";
   }
-  return findSellLot(lots, symbol, product);
+  const lot = findSellLot(lots, symbol, product);
+  // A CNC buy from the previous session sits in holdings. If that read failed,
+  // an empty lot is not proof that there is nothing to sell.
+  if (!lot && (positionsFailed || holdingsFailed)) {
+    return {
+      lot: null,
+      readFailed: true,
+      message: message || "Dhan holdings and positions could not be read",
+    };
+  }
+  return { lot, readFailed: false };
 }
 
 type PlaceInput = {
@@ -150,7 +167,7 @@ async function placeOnOneBroker(
   }
 
   const kite = book.kite;
-  const price = Math.max(0, input.price);
+  let price = Math.max(0, input.price);
   const product = input.product || "CNC";
   const notional = resolveLiveOrderNotional(input.settings);
   const capitalBook =
@@ -179,7 +196,7 @@ async function placeOnOneBroker(
       qty = qtyForLiveNotional(notional, price);
     }
   } else {
-    const lot =
+    const dhanLot =
       broker === "dhan"
         ? await resolveDhanSellLot(
             book.dhanClientId!,
@@ -187,6 +204,17 @@ async function placeOnOneBroker(
             input.symbol,
             product
           )
+        : null;
+    if (dhanLot?.readFailed) {
+      return {
+        broker,
+        ok: false,
+        message: dhanLot.message || "Dhan holdings and positions could not be read",
+      };
+    }
+    const lot =
+      broker === "dhan"
+        ? dhanLot?.lot ?? null
         : await resolveZerodhaSellLot(kite!, input.symbol, product);
     if (lot) {
       sellEntryPrice = lot.avgPrice > 0 ? lot.avgPrice : 0;
@@ -206,10 +234,36 @@ async function placeOnOneBroker(
     return { broker, ok: false, message: "Invalid live qty/price" };
   }
 
-  const sellNetPnl =
+  let sellNetPnl =
     input.side === "SELL" && sellEntryPrice > 0 && price > 0
       ? Math.round((price - sellEntryPrice) * qty * 100) / 100
       : undefined;
+
+  if (broker === "dhan" && input.side === "BUY") {
+    try {
+      const openOrders = await dhanListOrders({
+        clientId: book.dhanClientId!,
+        accessToken: book.dhanAccessToken!,
+      });
+      const pendingBuy = openOrders.find(
+        (order) =>
+          order.symbol === input.symbol.trim().toUpperCase() &&
+          order.side === "BUY" &&
+          /PENDING|TRANSIT|PART_TRADED/.test(order.status) &&
+          order.filledQty <= 0
+      );
+      if (pendingBuy) {
+        return {
+          broker,
+          ok: false,
+          skipped: true,
+          message: `Dhan buy for ${input.symbol.toUpperCase()} is still ${pendingBuy.status}`,
+        };
+      }
+    } catch {
+      /* order book unread — placement can still proceed */
+    }
+  }
 
   if (
     options.enforceCapital &&
@@ -272,6 +326,60 @@ async function placeOnOneBroker(
         };
       }
       orderId = dhanResult.orderId;
+      if (!orderId) {
+        return {
+          broker,
+          ok: false,
+          message: "Dhan order placed but no order_id returned",
+        };
+      }
+      // Place Order returns PENDING. A trade is saved only after Dhan fills it.
+      const fill = await dhanAwaitOrderFill(
+        {
+          clientId: book.dhanClientId!,
+          accessToken: book.dhanAccessToken!,
+        },
+        orderId
+      );
+      if (fill.state !== "filled") {
+        try {
+          await persistPaperOrderAdmin(
+            db,
+            appUserId,
+            buildLiveOrderRecord({
+              orderId,
+              symbol: input.symbol,
+              exchange: input.exchange || "NSE",
+              side: input.side,
+              qty,
+              price,
+              product,
+              status: fill.state === "rejected" ? "REJECTED" : "PENDING",
+              strategyName:
+                input.strategyName ||
+                `Live algo · Dhan`,
+              reason: fill.message,
+              broker: "dhan",
+            })
+          );
+        } catch (persistErr) {
+          console.error(
+            "Live order history persist failed:",
+            formatKiteError(persistErr)
+          );
+        }
+        return {
+          broker,
+          ok: false,
+          orderId,
+          message: fill.message,
+        };
+      }
+      qty = fill.filledQty;
+      if (fill.avgPrice > 0) price = fill.avgPrice;
+      if (input.side === "SELL" && sellEntryPrice > 0 && price > 0) {
+        sellNetPnl = Math.round((price - sellEntryPrice) * qty * 100) / 100;
+      }
     } else {
       const orderParams = {
         tradingsymbol: input.symbol.toUpperCase(),

@@ -82,12 +82,15 @@ import {
   liveOrderMatchesBroker,
 } from "@/lib/live-trading/live-order-broker";
 import {
+  dhanBookHoldingsError,
+  dhanBookPositionsError,
   fetchSharedDhanBook,
   invalidateSharedDhanBook,
   readCachedDhanOrderIds,
   writeCachedDhanOrderIds,
 } from "@/lib/live-trading/dhan-book-client";
 import {
+  confirmSavedDhanFill,
   mergeBrokerDayBookWithHistory,
   normalizeBrokerOrderId,
 } from "@/lib/live-trading/merge-live-orders";
@@ -528,6 +531,7 @@ function LiveTradingContent() {
       let data: {
         connected?: boolean;
         positions?: { net?: unknown[] };
+        positionsError?: string;
       };
       if (isDhanAccountId(selectedAccountId)) {
         const book = await fetchSharedDhanBook((url) => zerodhaFetch(user, url));
@@ -540,6 +544,10 @@ function LiveTradingContent() {
       }
       if (isDhanAccountId(selectedAccountId) && data.connected === false) {
         setPositions([]);
+        return;
+      }
+      if (isDhanAccountId(selectedAccountId) && dhanBookPositionsError(data)) {
+        setErrorMessage(dhanBookPositionsError(data));
         return;
       }
       const mapped: Position[] = (data.positions?.net || []).map((p: any) => {
@@ -620,13 +628,22 @@ function LiveTradingContent() {
       setStrategyNamesBySymbol(buildStrategyNamesBySymbol(strategies));
       const data = brokerBook || { orders: [] };
       const brokerBookLoaded = dhanSelected
-        ? Boolean(brokerBook && brokerBook.connected !== false)
+        ? Boolean(
+            brokerBook &&
+              brokerBook.connected !== false &&
+              !String(brokerBook.ordersError || "").trim()
+          )
         : zerodhaOrdersOk;
       if (dhanSelected && data.connected === false) {
         setOrders([]);
         return;
       }
-      const publishOrders = (dhanOrderIds: Set<string>, idsReady: boolean) => {
+      const publishOrders = (
+        dhanOrderIds: Set<string>,
+        idsReady: boolean,
+        tradedOrderIds?: Set<string>,
+        tradeHistoryOk = false
+      ) => {
       const liveFs = liveFsRaw
         .filter((o) => String(o.mode || "LIVE").toUpperCase() !== "PAPER")
         .filter((o) => {
@@ -677,7 +694,14 @@ function LiveTradingContent() {
           exchange: o.exchange || fs?.exchange || "NSE",
           type: o.order_type,
           side: o.transaction_type,
-          qty: o.filled_quantity || o.quantity,
+          qty:
+            Number(o.filled_quantity) > 0
+              ? Number(o.filled_quantity)
+              : /TRADED|COMPLETE|FILLED|EXECUTED/.test(
+                    String(o.status || "").toUpperCase()
+                  )
+                ? Number(o.quantity) || 0
+                : 0,
           // Prefer real fill price; fall back to our saved hint when Kite avg is 0.
           price: kitePx > 0 ? kitePx : fsPx,
           status: o.status,
@@ -691,24 +715,41 @@ function LiveTradingContent() {
         };
       });
       // Day book is today-only. Prior fills come from saved history for this broker.
-      const historyMapped: KiteOrder[] = liveFs.map((o) => ({
-        orderId: normalizeBrokerOrderId(o.orderId, o.id),
-        time: normalizeKiteTimestamp(o.time || o.date || ""),
-        symbol: o.symbol,
-        exchange: o.exchange || "NSE",
-        type: o.orderType || "MARKET",
-        side: o.side,
-        qty: o.qty,
-        price: o.price,
-        status: o.status || "COMPLETE",
-        product: o.product || "CNC",
-        strategyName: inferLiveStrategyName(o.strategyName, o.reason),
-        reason: o.reason,
-        entryPrice:
-          typeof o.entryPrice === "number" ? o.entryPrice : undefined,
-        netPnl: typeof o.netPnl === "number" ? o.netPnl : undefined,
-        fromHistory: true,
-      }));
+      const historyMapped: KiteOrder[] = liveFs
+        .flatMap((o) => {
+          const confirmed = dhanSelected
+            ? confirmSavedDhanFill({
+                orderId: o.orderId,
+                id: o.id,
+                time: o.time,
+                date: o.date,
+                status: o.status,
+                tradeHistoryOk,
+                tradedOrderIds: tradedOrderIds || new Set<string>(),
+              })
+            : { keep: true, status: o.status || "COMPLETE" };
+          if (!confirmed.keep) return [];
+          return [
+            {
+              orderId: normalizeBrokerOrderId(o.orderId, o.id),
+              time: normalizeKiteTimestamp(o.time || o.date || ""),
+              symbol: o.symbol,
+              exchange: o.exchange || "NSE",
+              type: o.orderType || "MARKET",
+              side: o.side,
+              qty: o.qty,
+              price: o.price,
+              status: confirmed.status || o.status || "COMPLETE",
+              product: o.product || "CNC",
+              strategyName: inferLiveStrategyName(o.strategyName, o.reason),
+              reason: o.reason,
+              entryPrice:
+                typeof o.entryPrice === "number" ? o.entryPrice : undefined,
+              netPnl: typeof o.netPnl === "number" ? o.netPnl : undefined,
+              fromHistory: true,
+            },
+          ];
+        });
       const merged = mergeBrokerDayBookWithHistory({
         brokerOrders: kiteMapped,
         historyOrders: historyMapped,
@@ -748,7 +789,17 @@ function LiveTradingContent() {
           }
           if (stored.length > 0) writeCachedDhanOrderIds(stored);
           if (loadGen !== ordersLoadGen.current) return;
-          publishOrders(nextIds, true);
+          const tradedOrderIds = new Set<string>();
+          for (const id of dhanIdsBody.tradedOrderIds || []) {
+            const orderId = String(id || "").trim();
+            if (orderId) tradedOrderIds.add(orderId);
+          }
+          publishOrders(
+            nextIds,
+            true,
+            tradedOrderIds,
+            dhanIdsBody.tradeHistoryOk === true
+          );
         })
         .catch(() => undefined);
     } catch { /* ignore */ }
@@ -757,7 +808,11 @@ function LiveTradingContent() {
   const fetchHoldings = useCallback(async () => {
     if (!selectedAccountId) return;
     try {
-      let data: { connected?: boolean; holdings?: unknown[] };
+      let data: {
+        connected?: boolean;
+        holdings?: unknown[];
+        holdingsError?: string;
+      };
       if (isDhanAccountId(selectedAccountId)) {
         const book = await fetchSharedDhanBook((url) => zerodhaFetch(user, url));
         if (!book) return;
@@ -769,6 +824,10 @@ function LiveTradingContent() {
       }
       if (isDhanAccountId(selectedAccountId) && data.connected === false) {
         setHoldings([]);
+        return;
+      }
+      if (isDhanAccountId(selectedAccountId) && dhanBookHoldingsError(data)) {
+        setErrorMessage(dhanBookHoldingsError(data));
         return;
       }
       const mapped: Holding[] = (data.holdings || [])

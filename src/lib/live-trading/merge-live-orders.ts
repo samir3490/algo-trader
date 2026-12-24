@@ -1,5 +1,8 @@
 import { parseDateTimeMs } from "@/lib/utils";
 
+/** Same window the Dhan trade-history lookup uses. */
+export const DHAN_SAVED_FILL_LOOKBACK_DAYS = 90;
+
 const IST = "Asia/Kolkata";
 
 export type MergeableLiveOrder = {
@@ -17,6 +20,46 @@ export type MergeableLiveOrder = {
   reason?: string;
   fromHistory?: boolean;
 };
+
+export function dhanSavedFillLookbackStart(now = new Date()): string {
+  const from = new Date(
+    now.getTime() - DHAN_SAVED_FILL_LOOKBACK_DAYS * 24 * 60 * 60 * 1000
+  );
+  return from.toLocaleDateString("en-CA", { timeZone: IST });
+}
+
+/**
+ * A saved Dhan row counts as a trade only when Dhan trade history has that
+ * order id. Rows older than the history window stay visible, because that
+ * lookup cannot confirm or deny them.
+ */
+export function confirmSavedDhanFill(input: {
+  orderId?: string;
+  id?: string;
+  time?: string;
+  date?: string;
+  status?: string;
+  tradeHistoryOk: boolean;
+  tradedOrderIds: ReadonlySet<string>;
+  lookbackStart?: string;
+}): { keep: boolean; status: string } {
+  const status = String(input.status || "COMPLETE");
+  if (!input.tradeHistoryOk) return { keep: true, status };
+  const orderId = normalizeBrokerOrderId(input.orderId, input.id);
+  if (!orderId) return { keep: true, status };
+  const day = istDateKeyFromTime(input.time, input.date);
+  const lookbackStart = input.lookbackStart || dhanSavedFillLookbackStart();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < lookbackStart) {
+    return { keep: true, status };
+  }
+  if (!input.tradedOrderIds.has(orderId)) {
+    return { keep: false, status };
+  }
+  if (/PENDING|TRANSIT|OPEN/.test(status.toUpperCase())) {
+    return { keep: true, status: "COMPLETE" };
+  }
+  return { keep: true, status };
+}
 
 /** Broker order id, ignoring a stored `live-` prefix. */
 export function normalizeBrokerOrderId(

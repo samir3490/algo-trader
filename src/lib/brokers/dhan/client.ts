@@ -11,6 +11,14 @@ import {
   isDhanProxyConfigured,
   placeOrderViaDhanProxy,
 } from "@/lib/brokers/dhan/place-order-proxy";
+import {
+  dhanListRows,
+  dhanOrderRow,
+  readDhanOrderFill,
+  type DhanOrderFill,
+} from "@/lib/brokers/dhan/order-fill";
+
+export const DHAN_TRADE_LOOKBACK_DAYS = 90;
 
 const DHAN_API_BASE = "https://api.dhan.co/v2";
 
@@ -175,12 +183,13 @@ export async function dhanListOrders(
   creds: DhanCredentials
 ): Promise<DhanOrderRow[]> {
   const res = await dhanFetch<unknown>(creds, "/orders");
-  if (!res.ok) return [];
-  const list = Array.isArray(res.data)
-    ? res.data
-    : Array.isArray((res.data as { data?: unknown })?.data)
-      ? ((res.data as { data: unknown[] }).data)
-      : [];
+  if (!res.ok) {
+    const message =
+      (res.data as { errorMessage?: string } | null)?.errorMessage ||
+      `Dhan orders failed (HTTP ${res.status})`;
+    throw new Error(message);
+  }
+  const list = dhanListRows(res.data, "orders");
   const out: DhanOrderRow[] = [];
   for (const row of list) {
     const o = row as Record<string, unknown>;
@@ -191,10 +200,14 @@ export async function dhanListOrders(
       .includes("SELL")
       ? "SELL"
       : "BUY";
+    const status = String(o.orderStatus || o.status || "")
+      .trim()
+      .toUpperCase();
     const filledQty = Math.floor(
       num(o.filledQty ?? o.filled_quantity ?? o.tradedQty)
     );
     const qty = Math.floor(num(o.quantity ?? o.qty)) || filledQty;
+    const traded = /TRADED|COMPLETE|FILLED|EXECUTED/.test(status);
     out.push({
       orderId: String(o.orderId || o.order_id || ""),
       time: String(
@@ -213,9 +226,11 @@ export async function dhanListOrders(
       orderType: String(o.orderType || o.order_type || "MARKET").toUpperCase(),
       side,
       qty,
-      filledQty: filledQty || qty,
+      // A pending order has filledQty 0. Do not copy the requested quantity
+      // into the fill, or Trades will show a buy that never reached the book.
+      filledQty: filledQty > 0 ? filledQty : traded ? qty : 0,
       price: num(o.averageTradedPrice ?? o.price ?? o.averagePrice),
-      status: String(o.orderStatus || o.status || "COMPLETE").toUpperCase(),
+      status: status || "PENDING",
       product: productFromDhan(o.productType ?? o.product),
       tag: o.correlationId ? String(o.correlationId) : undefined,
     });
@@ -228,27 +243,41 @@ function istDateKey(date: Date): string {
 }
 
 function tradeRows(data: unknown): Record<string, unknown>[] {
-  if (Array.isArray(data)) return data as Record<string, unknown>[];
-  if (data && typeof data === "object") {
-    const nested = (data as { data?: unknown }).data;
-    if (Array.isArray(nested)) return nested as Record<string, unknown>[];
-  }
-  return [];
+  return dhanListRows(data, "trade history");
 }
 
 /**
  * Order ids from Dhan trade history so older fills can be kept off the Zerodha list.
  * Day order book alone only covers today.
  */
+export interface DhanTradeHistoryIds {
+  ok: boolean;
+  complete: boolean;
+  ids: string[];
+  message?: string;
+}
+
 export async function dhanListTradeOrderIds(
   creds: DhanCredentials,
-  lookbackDays = 90
+  lookbackDays = DHAN_TRADE_LOOKBACK_DAYS
 ): Promise<string[]> {
+  const history = await dhanListExecutedOrderIds(creds, lookbackDays);
+  return history.ids;
+}
+
+/** Executed Dhan trade ids. A failed page is not treated as an empty history. */
+export async function dhanListExecutedOrderIds(
+  creds: DhanCredentials,
+  lookbackDays = DHAN_TRADE_LOOKBACK_DAYS
+): Promise<DhanTradeHistoryIds> {
   const to = new Date();
   const from = new Date(to.getTime() - Math.max(1, lookbackDays) * 24 * 60 * 60 * 1000);
   const fromKey = istDateKey(from);
   const toKey = istDateKey(to);
   const ids = new Set<string>();
+  let sawFailure = false;
+  let reachedEnd = false;
+  let lastPageHadRows = false;
 
   // Pages are independent. Fetch a few at a time so a long history
   // does not wait on twelve sequential round trips.
@@ -260,13 +289,24 @@ export async function dhanListTradeOrderIds(
       )
     );
     let stop = false;
-    for (const res of results) {
+    for (let i = 0; i < results.length; i++) {
+      const res = results[i];
       if (!res.ok) {
+        sawFailure = true;
         stop = true;
         break;
       }
-      const rows = tradeRows(res.data);
+      let rows: Record<string, unknown>[] = [];
+      try {
+        rows = tradeRows(res.data);
+      } catch {
+        sawFailure = true;
+        stop = true;
+        break;
+      }
+      lastPageHadRows = rows.length > 0;
       if (rows.length === 0) {
+        reachedEnd = true;
         stop = true;
         break;
       }
@@ -274,23 +314,39 @@ export async function dhanListTradeOrderIds(
         const id = String(row.orderId || row.order_id || "").trim();
         if (id) ids.add(id);
       }
+      if (batch[i] === 11) lastPageHadRows = rows.length > 0;
     }
     if (stop) break;
   }
 
-  return [...ids];
+  if (sawFailure && ids.size === 0) {
+    return {
+      ok: false,
+      complete: false,
+      ids: [],
+      message: "Dhan trade history could not be read",
+    };
+  }
+
+  return {
+    ok: !sawFailure,
+    complete: !sawFailure && (reachedEnd || !lastPageHadRows),
+    ids: [...ids],
+    message: sawFailure ? "Dhan trade history was only partly read" : undefined,
+  };
 }
 
 export async function dhanGetHoldings(
   creds: DhanCredentials
 ): Promise<BrokerLotLike[]> {
   const res = await dhanFetch<unknown>(creds, "/holdings");
-  if (!res.ok) return [];
-  const list = Array.isArray(res.data)
-    ? res.data
-    : Array.isArray((res.data as { data?: unknown })?.data)
-      ? ((res.data as { data: unknown[] }).data)
-      : [];
+  if (!res.ok) {
+    const message =
+      (res.data as { errorMessage?: string } | null)?.errorMessage ||
+      `Dhan holdings failed (HTTP ${res.status})`;
+    throw new Error(message);
+  }
+  const list = dhanListRows(res.data, "holdings");
   const out: BrokerLotLike[] = [];
   for (const row of list) {
     const h = row as Record<string, unknown>;
@@ -321,12 +377,13 @@ export async function dhanGetPositions(
   creds: DhanCredentials
 ): Promise<BrokerLotLike[]> {
   const res = await dhanFetch<unknown>(creds, "/positions");
-  if (!res.ok) return [];
-  const list = Array.isArray(res.data)
-    ? res.data
-    : Array.isArray((res.data as { data?: unknown })?.data)
-      ? ((res.data as { data: unknown[] }).data)
-      : [];
+  if (!res.ok) {
+    const message =
+      (res.data as { errorMessage?: string } | null)?.errorMessage ||
+      `Dhan positions failed (HTTP ${res.status})`;
+    throw new Error(message);
+  }
+  const list = dhanListRows(res.data, "positions");
   const out: BrokerLotLike[] = [];
   for (const row of list) {
     const p = row as Record<string, unknown>;
@@ -402,6 +459,18 @@ export async function dhanPlaceMarketOrder(
         message: proxied.message || "Dhan proxy order failed",
       };
     }
+    const proxyBody = proxied.data as { data?: unknown } | null;
+    const placed = readDhanOrderFill(
+      dhanOrderRow(proxyBody?.data ?? proxyBody)
+    );
+    if (placed.state === "rejected") {
+      return {
+        ok: false,
+        broker: "dhan",
+        orderId: proxied.orderId,
+        message: placed.message,
+      };
+    }
     return {
       ok: true,
       broker: "dhan",
@@ -433,6 +502,15 @@ export async function dhanPlaceMarketOrder(
       (res.data as { data?: { orderId?: string } } | null)?.data?.orderId ||
       ""
   );
+  const placed = readDhanOrderFill(dhanOrderRow(res.data));
+  if (placed.state === "rejected") {
+    return {
+      ok: false,
+      broker: "dhan",
+      orderId: orderId || undefined,
+      message: placed.message,
+    };
+  }
 
   return {
     ok: true,
@@ -440,6 +518,42 @@ export async function dhanPlaceMarketOrder(
     orderId: orderId || undefined,
     message: orderId ? `Dhan order ${orderId}` : "Dhan order placed",
   };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Read one Dhan order. GET order status does not place or change an order. */
+export async function dhanGetOrder(
+  creds: DhanCredentials,
+  orderId: string
+): Promise<Record<string, unknown> | null> {
+  const id = orderId.trim();
+  if (!id) return null;
+  const res = await dhanFetch<unknown>(creds, `/orders/${encodeURIComponent(id)}`);
+  if (!res.ok) return null;
+  return dhanOrderRow(res.data);
+}
+
+/**
+ * Wait until Dhan reports a fill or a rejection.
+ * Place Order only means the order was accepted, usually as PENDING.
+ */
+export async function dhanAwaitOrderFill(
+  creds: DhanCredentials,
+  orderId: string
+): Promise<DhanOrderFill> {
+  const waits = [0, 400, 800, 1200, 1600, 2000, 2500, 3000];
+  let last = readDhanOrderFill(null);
+  for (const wait of waits) {
+    if (wait > 0) await sleep(wait);
+    const row = await dhanGetOrder(creds, orderId);
+    if (!row) continue;
+    last = readDhanOrderFill(row);
+    if (last.state !== "pending") return last;
+  }
+  return last;
 }
 
 export type DhanLiveQuote = {

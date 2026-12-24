@@ -6,14 +6,18 @@ import {
 } from "@/lib/firebase-admin";
 import { loadServerDhanToken } from "@/lib/brokers/dhan/token-store";
 import {
+  DHAN_TRADE_LOOKBACK_DAYS,
+  dhanListExecutedOrderIds,
   dhanListOrders,
-  dhanListTradeOrderIds,
 } from "@/lib/brokers/dhan/client";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
-const orderIdCache = new Map<string, { ids: string[]; ts: number }>();
+const orderIdCache = new Map<
+  string,
+  { ids: string[]; tradedOrderIds: string[]; tradeHistoryOk: boolean; ts: number }
+>();
 const ORDER_ID_CACHE_MS = 10 * 60 * 1000;
 
 async function requireUid(request: NextRequest): Promise<string | null> {
@@ -53,24 +57,38 @@ export async function GET(request: NextRequest) {
 
     const cached = orderIdCache.get(userId);
     if (cached && Date.now() - cached.ts < ORDER_ID_CACHE_MS) {
-      return NextResponse.json({ connected: true, orderIds: cached.ids });
+      return NextResponse.json({
+        connected: true,
+        orderIds: cached.ids,
+        tradedOrderIds: cached.tradedOrderIds,
+        tradeHistoryOk: cached.tradeHistoryOk,
+      });
     }
 
-    const [dayOrders, historyIds] = await Promise.all([
-      dhanListOrders(token),
-      dhanListTradeOrderIds(token, 90),
+    const [dayOrders, history] = await Promise.all([
+      dhanListOrders(token).catch(() => []),
+      dhanListExecutedOrderIds(token, DHAN_TRADE_LOOKBACK_DAYS),
     ]);
     const orderIds = new Set<string>();
     for (const order of dayOrders) {
       if (order.orderId) orderIds.add(order.orderId);
     }
-    for (const id of historyIds) orderIds.add(id);
+    for (const id of history.ids) orderIds.add(id);
     const ids = [...orderIds];
-    orderIdCache.set(userId, { ids, ts: Date.now() });
+    if (history.ok) {
+      orderIdCache.set(userId, {
+        ids,
+        tradedOrderIds: history.ids,
+        tradeHistoryOk: history.ok && history.complete,
+        ts: Date.now(),
+      });
+    }
 
     return NextResponse.json({
       connected: true,
       orderIds: ids,
+      tradedOrderIds: history.ids,
+      tradeHistoryOk: history.ok && history.complete,
     });
   } catch (e) {
     return NextResponse.json(
