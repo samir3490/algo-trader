@@ -11,6 +11,14 @@
     {
       "path": "/api/cron/private-markets",
       "schedule": "30 2 * * *"
+    },
+    {
+      "path": "/api/cron/zerodha-login",
+      "schedule": "45 2 * * 1-5"
+    },
+    {
+      "path": "/api/cron/zerodha-login",
+      "schedule": "15 3 * * 1-5"
     }
   ]
 }

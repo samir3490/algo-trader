@@ -661,6 +661,12 @@ function SettingsContent() {
   } | null>(null);
   const [dhanSaving, setDhanSaving] = useState(false);
 
+  const [zerodhaLoginUserId, setZerodhaLoginUserId] = useState("LX2075");
+  const [zerodhaLoginPassword, setZerodhaLoginPassword] = useState("");
+  const [zerodhaLoginTotp, setZerodhaLoginTotp] = useState("");
+  const [zerodhaLoginConfigured, setZerodhaLoginConfigured] = useState(false);
+  const [zerodhaLoginBusy, setZerodhaLoginBusy] = useState(false);
+
   useEffect(() => {
     if (!user) return;
 
@@ -688,6 +694,7 @@ function SettingsContent() {
     loadFromFirestore();
     loadAccounts();
     void loadDhanStatus();
+    void loadZerodhaAutoLoginStatus();
     loadCredentials();
   }, [user]);
 
@@ -1048,6 +1055,85 @@ function SettingsContent() {
       });
     } catch (e) {
       console.warn("Failed to persist Kite token for live auto-trading:", e);
+    }
+  }
+
+  async function loadZerodhaAutoLoginStatus() {
+    if (!user) return;
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch("/api/zerodha/auto-login", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      setZerodhaLoginConfigured(Boolean(data.configured));
+      if (data.userId) setZerodhaLoginUserId(String(data.userId));
+    } catch {
+      setZerodhaLoginConfigured(false);
+    }
+  }
+
+  async function handleSaveZerodhaAutoLogin() {
+    if (!user) return;
+    setZerodhaLoginBusy(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch("/api/zerodha/auto-login", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          save: true,
+          userId: zerodhaLoginUserId,
+          password: zerodhaLoginPassword,
+          totpSecret: zerodhaLoginTotp,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) {
+        setToastError(true);
+        setToast(data.error || "Zerodha auto-login failed");
+        return;
+      }
+      setZerodhaLoginPassword("");
+      setZerodhaLoginTotp("");
+      setZerodhaLoginConfigured(true);
+      setToastError(false);
+      setToast("Zerodha daily login saved and session refreshed");
+      await loadAccounts();
+    } catch (e) {
+      setToastError(true);
+      setToast(e instanceof Error ? e.message : "Zerodha auto-login failed");
+    } finally {
+      setZerodhaLoginBusy(false);
+    }
+  }
+
+  async function handleClearZerodhaAutoLogin() {
+    if (!user) return;
+    setZerodhaLoginBusy(true);
+    try {
+      const token = await user.getIdToken();
+      await fetch("/api/zerodha/auto-login", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ clear: true }),
+      });
+      setZerodhaLoginConfigured(false);
+      setZerodhaLoginPassword("");
+      setZerodhaLoginTotp("");
+      setToastError(false);
+      setToast("Zerodha daily login credentials removed");
+    } catch (e) {
+      setToastError(true);
+      setToast(e instanceof Error ? e.message : "Could not remove Zerodha login");
+    } finally {
+      setZerodhaLoginBusy(false);
     }
   }
 
@@ -1564,7 +1650,7 @@ function SettingsContent() {
                         Zerodha Accounts
                       </h3>
                       <p className="text-[11px] text-text-secondary">
-                        {connectedCount}/{accounts.length || 0} connected · tokens expire daily
+                        {connectedCount}/{accounts.length || 0} connected · daily TOTP login can refresh the session
                       </p>
                     </div>
                   </div>
@@ -1590,6 +1676,65 @@ function SettingsContent() {
                         </a>
                       ))
                     )}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border bg-bg-tertiary/40 p-3 space-y-2">
+                  <p className="text-xs font-medium text-text-primary">
+                    Daily login {zerodhaLoginConfigured ? "· saved" : "· not saved"}
+                  </p>
+                  <p className="text-[11px] text-text-tertiary leading-snug">
+                    Saves the Zerodha user ID, password, and authenticator secret
+                    encrypted. The app can then refresh the session before the
+                    market opens. Google Authenticator keeps working.
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <input
+                      type="text"
+                      value={zerodhaLoginUserId}
+                      onChange={(e) => setZerodhaLoginUserId(e.target.value.toUpperCase())}
+                      placeholder="User ID"
+                      autoComplete="off"
+                      className="rounded-md border border-border bg-bg-primary px-2 py-1.5 text-xs text-text-primary"
+                    />
+                    <input
+                      type="password"
+                      value={zerodhaLoginPassword}
+                      onChange={(e) => setZerodhaLoginPassword(e.target.value)}
+                      placeholder="Password"
+                      autoComplete="new-password"
+                      className="rounded-md border border-border bg-bg-primary px-2 py-1.5 text-xs text-text-primary"
+                    />
+                    <input
+                      type="password"
+                      value={zerodhaLoginTotp}
+                      onChange={(e) => setZerodhaLoginTotp(e.target.value)}
+                      placeholder="TOTP secret"
+                      autoComplete="off"
+                      className="rounded-md border border-border bg-bg-primary px-2 py-1.5 text-xs text-text-primary"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveZerodhaAutoLogin()}
+                      disabled={
+                        zerodhaLoginBusy ||
+                        !zerodhaLoginUserId.trim() ||
+                        !zerodhaLoginPassword ||
+                        !zerodhaLoginTotp.trim()
+                      }
+                      className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      {zerodhaLoginBusy ? "Working…" : "Save and login now"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleClearZerodhaAutoLogin()}
+                      disabled={zerodhaLoginBusy || !zerodhaLoginConfigured}
+                      className="rounded-md border border-border px-3 py-1.5 text-xs font-medium text-text-secondary hover:bg-bg-tertiary disabled:opacity-50"
+                    >
+                      Remove saved login
+                    </button>
                   </div>
                 </div>
                 <p className="text-[11px] text-text-tertiary leading-snug">

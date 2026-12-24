@@ -1,0 +1,48 @@
+# Zerodha TOTP login — weekdays 08:15 and 08:45 IST (02:45 and 03:15 UTC).
+# Backup for the Contabo cron. Same CRON_SECRET as the other production jobs.
+#
+# Required: GitHub secret CRON_SECRET (match Vercel)
+# Optional: variable APP_URL
+
+name: Zerodha daily login
+
+on:
+  schedule:
+    - cron: "45 2 * * 1-5"
+    - cron: "15 3 * * 1-5"
+  workflow_dispatch:
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check required secrets
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::CRON_SECRET is not set in GitHub Actions secrets."
+            exit 1
+          fi
+
+      - name: Refresh Zerodha session
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          BASE="${APP_URL:-https://algo-trader-umber.vercel.app}"
+          URL="${BASE}/api/cron/zerodha-login"
+          SECRET="$(printf '%s' "$CRON_SECRET" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          echo "GET ${URL}"
+
+          HTTP=$(curl -sS -m 55 -w "%{http_code}" -o /tmp/cron-body.json \
+            -H "Authorization: Bearer ${SECRET}" \
+            "${URL}")
+          echo "HTTP ${HTTP}"
+          head -c 2000 /tmp/cron-body.json || true
+          echo ""
+
+          if [ "$HTTP" != "200" ]; then
+            echo "::error::Cron API returned HTTP ${HTTP}"
+            exit 1
+          fi
