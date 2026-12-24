@@ -6,7 +6,7 @@ import { evaluateStrategyByType } from "@/lib/strategies/evaluate-by-type";
 import { computeSupertrendSeries } from "@/lib/market-data/supertrend";
 import { computeStochasticSeries } from "@/lib/market-data/stochastic";
 import { computeAdxDiSeries } from "@/lib/market-data/adx";
-import { sessionVwap } from "@/lib/market-data/vwap";
+import { sessionDateKey, sessionVwap } from "@/lib/market-data/vwap";
 
 function bar(
   day: number,
@@ -106,6 +106,22 @@ describe("standard strategy indicators", () => {
     );
     if (signal) {
       assert.match(signal.reason, /\+DI|−DI|-DI/);
+    }
+  });
+
+  it("IST session dates match the Asia/Kolkata calendar", () => {
+    const samples = [
+      "2024-01-01T00:00:00.000Z",
+      "2024-01-01T18:29:59.000Z",
+      "2024-01-01T18:30:00.000Z",
+      "2024-06-15T04:00:00.000Z",
+    ];
+    for (const iso of samples) {
+      const date = new Date(iso);
+      assert.equal(
+        sessionDateKey(date),
+        date.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
+      );
     }
   });
 

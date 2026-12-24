@@ -1,11 +1,13 @@
 import type { OHLC } from "@/types";
 
-const IST = "Asia/Kolkata";
+/** India has no DST, so the IST calendar date is a fixed UTC+05:30 shift. */
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
 export function sessionDateKey(date: Date | string): string {
   const parsed = date instanceof Date ? date : new Date(date);
-  if (Number.isNaN(parsed.getTime())) return String(date);
-  return parsed.toLocaleDateString("en-CA", { timeZone: IST });
+  const ms = parsed.getTime();
+  if (Number.isNaN(ms)) return String(date);
+  return new Date(ms + IST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 /**

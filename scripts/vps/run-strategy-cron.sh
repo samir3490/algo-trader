@@ -25,14 +25,31 @@ fi
 
 URL="${APP_URL%/}/api/cron/strategies"
 START="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+START_EPOCH="$(date +%s)"
+BODY_FILE="/tmp/algo-cron-body.json"
+ERR_FILE="/tmp/algo-cron-curl.err"
+rm -f "$BODY_FILE" "$ERR_FILE"
 
-HTTP=$(curl -sS -m 290 -w "%{http_code}" -o /tmp/algo-cron-body.json \
+# Vercel may run up to 300s. Wait past that so a timeout returns HTTP 504
+# instead of curl aborting first and leaving the previous response body.
+set +e
+HTTP=$(curl -sS -m 320 -w "%{http_code}" -o "$BODY_FILE" \
   -H "Authorization: Bearer ${CRON_SECRET}" \
   -H "Accept: application/json" \
-  "${URL}" || echo "000")
+  "${URL}" 2>"$ERR_FILE")
+CURL_EXIT=$?
+set -e
+if [[ -z "$HTTP" ]]; then
+  HTTP="000"
+fi
+ELAPSED=$(( $(date +%s) - START_EPOCH ))
+CURL_ERR=""
+if [[ -f "$ERR_FILE" ]]; then
+  CURL_ERR=$(tr '\n' ' ' <"$ERR_FILE" | cut -c1-240 || true)
+fi
 
-BODY_PREVIEW=$(head -c 500 /tmp/algo-cron-body.json 2>/dev/null | tr '\n' ' ' || true)
-echo "${START} HTTP ${HTTP} ${BODY_PREVIEW}" >>"$LOG_FILE"
+BODY_PREVIEW=$(head -c 500 "$BODY_FILE" 2>/dev/null | tr '\n' ' ' || true)
+echo "${START} HTTP ${HTTP} curl ${CURL_EXIT} ${ELAPSED}s ${CURL_ERR} ${BODY_PREVIEW}" >>"$LOG_FILE"
 
 # Keep log from growing forever (~last ~2000 lines)
 if [[ -f "$LOG_FILE" ]] && [[ $(wc -l <"$LOG_FILE") -gt 2500 ]]; then
