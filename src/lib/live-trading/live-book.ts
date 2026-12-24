@@ -15,6 +15,7 @@ import { loadServerDhanToken } from "@/lib/brokers/dhan/token-store";
 import {
   dhanGetHoldings,
   dhanGetPositions,
+  dhanListExecutedOrderIds,
 } from "@/lib/brokers/dhan/client";
 import type { BrokerId } from "@/lib/brokers/types";
 import { holdingSellableQty } from "@/lib/live-trading/broker-lots";
@@ -82,8 +83,17 @@ async function syncBrokerAlgoBook(
 ): Promise<ReturnType<typeof readAlgoQuota>> {
   try {
     const orders = await loadLiveOrdersAdmin(db, appUserId);
+    let dhanOrderIds: Set<string> | undefined;
+    const dhanToken = await loadServerDhanToken(db, appUserId);
+    if (dhanToken) {
+      const history = await dhanListExecutedOrderIds(dhanToken);
+      if (!history.ok) {
+        throw new Error(history.message || "Dhan trade history could not be read");
+      }
+      dhanOrderIds = new Set(history.ids);
+    }
     const exposure = measureBrokerAlgoExposure(
-      reconstructAlgoLots(orders, broker),
+      reconstructAlgoLots(orders, broker, dhanOrderIds),
       positions,
       holdings
     );

@@ -24,7 +24,7 @@ function order(partial: Partial<OrderRecord> & Pick<OrderRecord, "side" | "symbo
 describe("per-broker algo capital", () => {
   it("keeps Zerodha and Dhan deployed capital separate", () => {
     const orders = [
-      order({ side: "BUY", symbol: "AAA", qty: 10, price: 1000, broker: "dhan", time: "2026-12-24T04:00:00.000Z" }),
+      order({ side: "BUY", symbol: "AAA", qty: 10, price: 1000, broker: "dhan", orderId: "dhan-1", time: "2026-12-24T04:00:00.000Z" }),
       order({ side: "BUY", symbol: "BBB", qty: 5, price: 1000, broker: "dhan", time: "2026-12-24T04:01:00.000Z" }),
       order({ side: "BUY", symbol: "AAA", qty: 10, price: 1000, broker: "zerodha", time: "2026-12-24T04:00:00.000Z" }),
     ];
@@ -45,6 +45,26 @@ describe("per-broker algo capital", () => {
     assert.equal(zerodha.openCount, 1);
     assert.equal(dhan.deployed, 15000);
     assert.equal(dhan.openCount, 2);
+  });
+
+  it("keeps an untagged Dhan fill off the Zerodha book when the Dhan order id is known", () => {
+    const orders = [
+      order({
+        side: "BUY",
+        symbol: "BBB",
+        qty: 5,
+        price: 1000,
+        broker: undefined,
+        orderId: "dhan-2",
+        strategyName: "EMA",
+        reason: "2 signals",
+      }),
+    ];
+    const ids = new Set(["dhan-2"]);
+    const zerodha = reconstructAlgoLots(orders, "zerodha", ids);
+    const dhan = reconstructAlgoLots(orders, "dhan", ids);
+    assert.equal(zerodha.has("BBB"), false);
+    assert.equal(dhan.get("BBB")?.qty, 5);
   });
 
   it("does not count a personal holding that the algo never bought", () => {

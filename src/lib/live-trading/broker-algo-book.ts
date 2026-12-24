@@ -42,13 +42,14 @@ function isFilledLiveOrder(order: OrderRecord): boolean {
 /** FIFO open lots for one broker, from saved LIVE fills only. */
 export function reconstructAlgoLots(
   orders: OrderRecord[],
-  broker: LiveOrderBroker
+  broker: LiveOrderBroker,
+  dhanOrderIds?: ReadonlySet<string>
 ): Map<string, AlgoLot> {
   const lots = new Map<string, Array<{ qty: number; price: number }>>();
   const sorted = [...orders].filter(isFilledLiveOrder).sort((a, b) => orderTime(a) - orderTime(b));
 
   for (const order of sorted) {
-    if (!liveOrderMatchesBroker(order, broker)) continue;
+    if (!liveOrderMatchesBroker(order, broker, dhanOrderIds)) continue;
     const symbol = String(order.symbol || "").trim().toUpperCase();
     if (!symbol) continue;
     const qty = Math.floor(Number(order.qty) || 0);
