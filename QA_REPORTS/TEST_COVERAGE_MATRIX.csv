@@ -1,0 +1,87 @@
+feature_id,feature,area,status,evidence
+F01,Google login shell,UI,BLOCKED,Production pages return HTML; signed-in session not available
+F02,Dashboard P&L,UI,BLOCKED,Requires sign-in
+F03,Paper trading page,UI,BLOCKED,Requires sign-in
+F04,Live trading page,UI,BLOCKED,Requires sign-in
+F05,Strategies page,UI,BLOCKED,Requires sign-in
+F06,Settings page,UI,BLOCKED,Requires sign-in
+F07,Orders page,UI,BLOCKED,Requires sign-in
+F08,Analytics page,UI,BLOCKED,Requires sign-in
+F09,IPO page,UI,BLOCKED,Requires sign-in
+F10,Live trades Excel export,UI,UNTESTED,Signed-in download not executed; unit tests for workbook passed
+F11,Cron strategy scan,Automation,PASS,Unauthenticated call returned 401
+F12,VPS 30-minute schedule,Automation,UNTESTED,VPS crontab not inspected in this audit
+F13,Dhan token renew cron,Automation,UNTESTED,Not invoked
+F14,Private markets cron,Automation,UNTESTED,Not invoked
+F15,Weekly shortlist,Reporting,PASS,Existing unit tests passed
+F16,Monthly live performance email,Reporting,PASS,Omitted unit tests passed
+F17,Daily P&L report,Reporting,PASS,Existing unit tests passed
+F18,Paper health,Health,PASS,Existing unit tests passed
+F19,Zerodha login and callback,Broker,NOT VERIFIED,Live OAuth not executed
+F20,Zerodha holdings and positions,Broker,UNTESTED,Requires broker session
+F21,Zerodha order placement,Broker,BLOCKED,Real orders forbidden
+F22,Dhan book and quotes,Broker,UNTESTED,Requires broker session
+F23,Dhan order placement,Broker,BLOCKED,Real orders forbidden
+F24,Quote fallback Yahoo,Market data,PASS,Production RELIANCE quote returned delayed Yahoo note
+F25,Historical Yahoo bars,Market data,PASS,Production history endpoint returned bars
+F26,NSE EQ universe,Universe,PASS,Existing unit tests passed
+F27,SMA strategy signals,Strategy,PASS,Synthetic regimes executed
+F28,EMA strategy signals,Strategy,PASS,Synthetic regimes executed
+F29,RSI strategy signals,Strategy,PASS,Synthetic regimes executed
+F30,MACD strategy signals,Strategy,PASS,Synthetic regimes executed
+F31,Bollinger strategy signals,Strategy,PASS,Synthetic regimes executed
+F32,Supertrend strategy signals,Strategy,FAIL,Runs, but implementation is a single-bar band
+F33,Stochastic strategy signals,Strategy,FAIL,Runs, but percent-D is unused
+F34,ADX strategy signals,Strategy,FAIL,Runs, but uses a proxy rather than Wilder ADX
+F35,VWAP strategy signals,Strategy,FAIL,Runs, but is not session VWAP
+F36,Golden cross signals,Strategy,PASS,Synthetic regimes executed
+F37,Breakout signals,Strategy,PASS,Low-volume breakout did not buy
+F38,Mean reversion signals,Strategy,PASS,Synthetic regimes executed
+F39,Strategy profitability,Strategy,UNTESTED,No historical profitability study executed
+F40,Owner-only exit gate,Ownership,PASS,canStrategyExitPosition denied foreign strategy
+F41,Sell queue ownership,Ownership,FAIL,Foreign strategy sell queued and attributed to owner
+F42,Loss exit prevention,Ownership,FAIL,Blocked at default take-profit 5; allowed when take-profit is 0
+F43,Manual paper exit,Paper,UNTESTED,Signed-in square-off not clicked
+F44,Paper full buy and sell,Paper,PASS,Scenarios A-C executed
+F45,Paper partial exit,Paper,FAIL,Scenario D rejected
+F46,Paper limit orders,Paper,UNTESTED,Paper engine is market-style only
+F47,Paper pending orders,Paper,UNTESTED,No pending book found
+F48,Paper charge simulation default,Paper,FAIL,Default simulateBrokerage false
+F49,Zerodha charge formula,Finance,PASS,Independent oracle matched
+F50,Dhan charge formula,Finance,UNTESTED,No independent Dhan schedule executed
+F51,Average cost,Finance,PASS,Scenario C average 90
+F52,FIFO realized P&L,Finance,PASS,Scenario C FIFO 1000
+F53,Drawdown Sharpe profit factor,Finance,PASS,Independent metrics matched
+F54,Scenario A gross,Finance,PASS,Cash 101000
+F55,Scenario B,Finance,PASS,Cash 99000
+F56,Scenario D,Finance,FAIL,Partial sell failed
+F57,Scenario E,Finance,PASS,Drawdown 25 and return -10
+F58,Stop loss default 4 percent,Risk,PASS,Independent -4 and -3 checks
+F59,Existing stop-loss unit tests,Risk,FAIL,Four tests still expect a tighter stop
+F60,Trailing stop,Risk,PASS,Trail exit executed after peak pullback
+F61,Max positions,Risk,PASS,Buy blocked at cap
+F62,Max order value,Risk,PASS,Oversized buy blocked
+F63,Daily loss limit default,Risk,FAIL,Default 0 allows buys
+F64,Kill switch,Risk,UNTESTED,Default off; runtime toggle not executed
+F65,MIS square-off,Risk,PASS,Existing unit tests passed
+F66,Holiday calendar,Market data,FAIL,isMarketOpen ignores holidays
+F67,Corporate action adjust,Market data,PASS,Existing unit tests passed except stale stop fixture
+F68,Backtest SMA,Backtest,FAIL,Same-bar close fill
+F69,Backtest MACD dispatch,Backtest,FAIL,MACD trades identical to SMA
+F70,Backtest stops and targets,Backtest,FAIL,Not applied in loop
+F71,Walk-forward windows,Backtest,PASS,Existing unit test passed
+F72,Grid search,Backtest,PASS,Existing unit test passed
+F73,Backtest versus paper parity,Backtest,UNTESTED,Engines use different strategies and charge defaults
+F74,Settings percent stop,Settings,PASS,Explicit 2 percent stop triggered at -2 percent
+F75,Settings persistence,Settings,BLOCKED,Requires sign-in
+F76,Paper versus live rule isolation,Settings,PASS,Existing unit tests passed
+F77,Unauthenticated cron rejection,Security,PASS,401 without secret
+F78,Unauthenticated scan API,Security,FAIL,Source shows no auth; POST not sent
+F79,Unauthenticated backtest API,Security,FAIL,Source shows no auth; POST not sent
+F80,In-memory paper portfolio API,Security,FAIL,Unauthenticated GET returned 200
+F81,Anonymous system logs,Security,FAIL,Unauthenticated GET returned memory logs
+F82,Firestore paper ledger,Database,UNTESTED,Production reads and writes not performed
+F83,Concurrent order execution,Database,UNTESTED,No concurrent production writes
+F84,Restart recovery,Reliability,UNTESTED,No production restart executed
+F85,Local strategy evaluation performance,Performance,PASS,500 symbols evaluated in 208 ms on synthetic bars
+F86,Full NSE scan latency,Performance,UNTESTED,Live universe scan not invoked

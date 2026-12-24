@@ -1,0 +1,1095 @@
+{
+  "ranAt": "2026-12-24T06:20:55.401Z",
+  "total": 135,
+  "pass": 125,
+  "fail": 10,
+  "blocked": 0,
+  "untested": 0,
+  "results": [
+    {
+      "id": "CHG-BUY-CNC-100-100",
+      "area": "charges",
+      "title": "Independent charge check CNC BUY 100@100",
+      "status": "PASS",
+      "expected": "{\"brokerage\":0,\"stt\":10,\"exchangeCharges\":0.35,\"sebiFees\":0.01,\"stampDuty\":1.5,\"gst\":0.06,\"total\":11.92}",
+      "actual": "{\"brokerage\":0,\"stt\":10,\"exchangeCharges\":0.35,\"sebiFees\":0.01,\"stampDuty\":1.5,\"gst\":0.06,\"total\":11.92}"
+    },
+    {
+      "id": "CHG-SELL-CNC-100-110",
+      "area": "charges",
+      "title": "Independent charge check CNC SELL 100@110",
+      "status": "PASS",
+      "expected": "{\"brokerage\":0,\"stt\":11,\"exchangeCharges\":0.38,\"sebiFees\":0.01,\"stampDuty\":0,\"gst\":0.07,\"total\":11.46}",
+      "actual": "{\"brokerage\":0,\"stt\":11,\"exchangeCharges\":0.38,\"sebiFees\":0.01,\"stampDuty\":0,\"gst\":0.07,\"total\":11.46}"
+    },
+    {
+      "id": "CHG-BUY-MIS-100-100",
+      "area": "charges",
+      "title": "Independent charge check MIS BUY 100@100",
+      "status": "PASS",
+      "expected": "{\"brokerage\":3,\"stt\":0,\"exchangeCharges\":0.35,\"sebiFees\":0.01,\"stampDuty\":0,\"gst\":0.6,\"total\":3.96}",
+      "actual": "{\"brokerage\":3,\"stt\":0,\"exchangeCharges\":0.35,\"sebiFees\":0.01,\"stampDuty\":0,\"gst\":0.6,\"total\":3.96}"
+    },
+    {
+      "id": "CHG-SELL-MIS-100-90",
+      "area": "charges",
+      "title": "Independent charge check MIS SELL 100@90",
+      "status": "PASS",
+      "expected": "{\"brokerage\":2.7,\"stt\":2.25,\"exchangeCharges\":0.31,\"sebiFees\":0.01,\"stampDuty\":0,\"gst\":0.54,\"total\":5.81}",
+      "actual": "{\"brokerage\":2.7,\"stt\":2.25,\"exchangeCharges\":0.31,\"sebiFees\":0.01,\"stampDuty\":0,\"gst\":0.54,\"total\":5.81}"
+    },
+    {
+      "id": "CHG-BUY-CNC-1-0",
+      "area": "charges",
+      "title": "Independent charge check CNC BUY 1@0",
+      "status": "PASS",
+      "expected": "{\"brokerage\":0,\"stt\":0,\"exchangeCharges\":0,\"sebiFees\":0,\"stampDuty\":0,\"gst\":0,\"total\":0}",
+      "actual": "{\"brokerage\":0,\"stt\":0,\"exchangeCharges\":0,\"sebiFees\":0,\"stampDuty\":0,\"gst\":0,\"total\":0}"
+    },
+    {
+      "id": "CHG-SELL-CNC-0-100",
+      "area": "charges",
+      "title": "Independent charge check CNC SELL 0@100",
+      "status": "PASS",
+      "expected": "{\"brokerage\":0,\"stt\":0,\"exchangeCharges\":0,\"sebiFees\":0,\"stampDuty\":0,\"gst\":0,\"total\":0}",
+      "actual": "{\"brokerage\":0,\"stt\":0,\"exchangeCharges\":0,\"sebiFees\":0,\"stampDuty\":0,\"gst\":0,\"total\":0}"
+    },
+    {
+      "id": "CHG-BUY-CNC-100000-2500.55",
+      "area": "charges",
+      "title": "Independent charge check CNC BUY 100000@2500.55",
+      "status": "PASS",
+      "expected": "{\"brokerage\":0,\"stt\":250055,\"exchangeCharges\":8626.9,\"sebiFees\":250.06,\"stampDuty\":37508.25,\"gst\":1597.85,\"total\":298038.06}",
+      "actual": "{\"brokerage\":0,\"stt\":250055,\"exchangeCharges\":8626.9,\"sebiFees\":250.06,\"stampDuty\":37508.25,\"gst\":1597.85,\"total\":298038.06}"
+    },
+    {
+      "id": "FIN-A",
+      "area": "financial",
+      "title": "Scenario A gross round trip before charges",
+      "status": "PASS",
+      "expected": "gross 1000, trade return 10%, portfolio return 1%, cash 101000",
+      "actual": "executed=true cash=101000 netPnl=1000 holdings=0"
+    },
+    {
+      "id": "FIN-A-FEES",
+      "area": "financial",
+      "title": "Scenario A cash after independently computed CNC charges",
+      "status": "PASS",
+      "expected": "100976.62",
+      "actual": "100976.62",
+      "evidence": "buy charges 11.92, sell charges 11.46, netPnl 988.54"
+    },
+    {
+      "id": "FIN-B",
+      "area": "financial",
+      "title": "Scenario B gross loss",
+      "status": "PASS",
+      "expected": "gross loss 1000, trade return -10%, cash 99000",
+      "actual": "cash=99000 netPnl=-1000"
+    },
+    {
+      "id": "FIN-C",
+      "area": "financial",
+      "title": "Scenario C average price and gross profit",
+      "status": "PASS",
+      "expected": "avg 90, gross profit 1000, cash 101000",
+      "actual": "secondBuy=true avg=90 netPnl=1000 cash=101000 msg="
+    },
+    {
+      "id": "FIN-D",
+      "area": "financial",
+      "title": "Scenario D partial exit realized and unrealized",
+      "status": "FAIL",
+      "expected": "remaining 60, realized 400, unrealized 600",
+      "actual": "remaining=100 realized=undefined unrealized=1000 cash=90000"
+    },
+    {
+      "id": "FIN-E",
+      "area": "financial",
+      "title": "Scenario E drawdown from peak and return from initial capital",
+      "status": "PASS",
+      "expected": "drawdown 25%, return -10%",
+      "actual": "oracleDd=25 appDd=25 return=-10"
+    },
+    {
+      "id": "FIN-CASH",
+      "area": "financial",
+      "title": "Buy rejected when cash is insufficient",
+      "status": "PASS",
+      "expected": "rejected, cash unchanged",
+      "actual": "executed=false cash=50 msg=Insufficient balance"
+    },
+    {
+      "id": "FIN-ZERO-QTY",
+      "area": "financial",
+      "title": "Zero quantity buy rejected",
+      "status": "PASS",
+      "expected": "rejected",
+      "actual": "executed=false msg=Invalid quantity"
+    },
+    {
+      "id": "FIN-OVERSELL",
+      "area": "financial",
+      "title": "Sell quantity above available is capped",
+      "status": "PASS",
+      "expected": "closed qty 10, remaining 0",
+      "actual": "executed=true qty=10 remaining=0"
+    },
+    {
+      "id": "FIN-MTM",
+      "area": "financial",
+      "title": "Portfolio valuation identity cash + mark-to-market",
+      "status": "PASS",
+      "expected": "currentValue 11000, unrealized 1000",
+      "actual": "{\"balance\":90000,\"invested\":10000,\"currentValue\":11000,\"pnl\":1000,\"pnlPercent\":10,\"portfolioValue\":100000}",
+      "evidence": "MTM equity 101000; reported portfolioValue 100000 (cost basis field)"
+    },
+    {
+      "id": "FIN-PORTFOLIO-VALUE-DEF",
+      "area": "financial",
+      "title": "portfolioValue equals cash plus cost, not mark-to-market",
+      "status": "FAIL",
+      "expected": "If portfolio value means equity, 101000 after mark. App field is 100000 (cash + cost).",
+      "actual": "portfolioValue=100000 mtmEquity=101000"
+    },
+    {
+      "id": "FIN-FIFO-C",
+      "area": "financial",
+      "title": "FIFO realized P&L for scenario C without charges",
+      "status": "PASS",
+      "expected": "1000",
+      "actual": "1000"
+    },
+    {
+      "id": "FIN-SHARPE",
+      "area": "financial",
+      "title": "Sharpe ratio matches independent sample calculation",
+      "status": "PASS",
+      "expected": "8.95",
+      "actual": "8.95"
+    },
+    {
+      "id": "FIN-PF",
+      "area": "financial",
+      "title": "Profit factor 100/50 = 2",
+      "status": "PASS",
+      "expected": "2",
+      "actual": "2"
+    },
+    {
+      "id": "FIN-WINRATE",
+      "area": "financial",
+      "title": "Win rate 100% for one winning round trip",
+      "status": "PASS",
+      "expected": "100",
+      "actual": "100"
+    },
+    {
+      "id": "FIN-NEG-PRICE",
+      "area": "financial",
+      "title": "Negative price buy rejected",
+      "status": "PASS",
+      "expected": "rejected",
+      "actual": "executed=false msg=Invalid price"
+    },
+    {
+      "id": "STR-sma-bull",
+      "area": "strategy",
+      "title": "SMA Crossover on bull series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-sma-bear",
+      "area": "strategy",
+      "title": "SMA Crossover on bear series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-sma-sideways",
+      "area": "strategy",
+      "title": "SMA Crossover on sideways series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-sma-crash",
+      "area": "strategy",
+      "title": "SMA Crossover on crash series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-sma-gap-up",
+      "area": "strategy",
+      "title": "SMA Crossover on gap-up series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-sma-short-history",
+      "area": "strategy",
+      "title": "SMA Crossover on short-history series",
+      "status": "PASS",
+      "expected": "no signal before warm-up",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-sma-lookahead",
+      "area": "strategy",
+      "title": "SMA Crossover decision on prefix ignores a later appended bar",
+      "status": "PASS",
+      "expected": "same signal when evaluated on the same prefix",
+      "actual": "before=null prefix=null"
+    },
+    {
+      "id": "STR-ema-bull",
+      "area": "strategy",
+      "title": "EMA Crossover on bull series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-ema-bear",
+      "area": "strategy",
+      "title": "EMA Crossover on bear series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-ema-sideways",
+      "area": "strategy",
+      "title": "EMA Crossover on sideways series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-ema-crash",
+      "area": "strategy",
+      "title": "EMA Crossover on crash series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-ema-gap-up",
+      "area": "strategy",
+      "title": "EMA Crossover on gap-up series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-ema-short-history",
+      "area": "strategy",
+      "title": "EMA Crossover on short-history series",
+      "status": "PASS",
+      "expected": "no signal before warm-up",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-ema-lookahead",
+      "area": "strategy",
+      "title": "EMA Crossover decision on prefix ignores a later appended bar",
+      "status": "PASS",
+      "expected": "same signal when evaluated on the same prefix",
+      "actual": "before=null prefix=null"
+    },
+    {
+      "id": "STR-rsi-bull",
+      "area": "strategy",
+      "title": "RSI Strategy on bull series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-rsi-bear",
+      "area": "strategy",
+      "title": "RSI Strategy on bear series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-rsi-sideways",
+      "area": "strategy",
+      "title": "RSI Strategy on sideways series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-rsi-crash",
+      "area": "strategy",
+      "title": "RSI Strategy on crash series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-rsi-gap-up",
+      "area": "strategy",
+      "title": "RSI Strategy on gap-up series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-rsi-short-history",
+      "area": "strategy",
+      "title": "RSI Strategy on short-history series",
+      "status": "PASS",
+      "expected": "no signal before warm-up",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-rsi-lookahead",
+      "area": "strategy",
+      "title": "RSI Strategy decision on prefix ignores a later appended bar",
+      "status": "PASS",
+      "expected": "same signal when evaluated on the same prefix",
+      "actual": "before=null prefix=null"
+    },
+    {
+      "id": "STR-macd-bull",
+      "area": "strategy",
+      "title": "MACD Crossover on bull series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-macd-bear",
+      "area": "strategy",
+      "title": "MACD Crossover on bear series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-macd-sideways",
+      "area": "strategy",
+      "title": "MACD Crossover on sideways series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-macd-crash",
+      "area": "strategy",
+      "title": "MACD Crossover on crash series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-macd-gap-up",
+      "area": "strategy",
+      "title": "MACD Crossover on gap-up series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-macd-short-history",
+      "area": "strategy",
+      "title": "MACD Crossover on short-history series",
+      "status": "PASS",
+      "expected": "no signal before warm-up",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-macd-lookahead",
+      "area": "strategy",
+      "title": "MACD Crossover decision on prefix ignores a later appended bar",
+      "status": "PASS",
+      "expected": "same signal when evaluated on the same prefix",
+      "actual": "before=null prefix=null"
+    },
+    {
+      "id": "STR-bollinger-bull",
+      "area": "strategy",
+      "title": "Bollinger Bands on bull series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-bollinger-bear",
+      "area": "strategy",
+      "title": "Bollinger Bands on bear series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-bollinger-sideways",
+      "area": "strategy",
+      "title": "Bollinger Bands on sideways series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-bollinger-crash",
+      "area": "strategy",
+      "title": "Bollinger Bands on crash series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-bollinger-gap-up",
+      "area": "strategy",
+      "title": "Bollinger Bands on gap-up series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-bollinger-short-history",
+      "area": "strategy",
+      "title": "Bollinger Bands on short-history series",
+      "status": "PASS",
+      "expected": "no signal before warm-up",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-bollinger-lookahead",
+      "area": "strategy",
+      "title": "Bollinger Bands decision on prefix ignores a later appended bar",
+      "status": "PASS",
+      "expected": "same signal when evaluated on the same prefix",
+      "actual": "before=null prefix=null"
+    },
+    {
+      "id": "STR-supertrend-bull",
+      "area": "strategy",
+      "title": "Supertrend on bull series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-supertrend-bear",
+      "area": "strategy",
+      "title": "Supertrend on bear series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-supertrend-sideways",
+      "area": "strategy",
+      "title": "Supertrend on sideways series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-supertrend-crash",
+      "area": "strategy",
+      "title": "Supertrend on crash series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-supertrend-gap-up",
+      "area": "strategy",
+      "title": "Supertrend on gap-up series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-supertrend-short-history",
+      "area": "strategy",
+      "title": "Supertrend on short-history series",
+      "status": "PASS",
+      "expected": "no signal before warm-up",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-supertrend-lookahead",
+      "area": "strategy",
+      "title": "Supertrend decision on prefix ignores a later appended bar",
+      "status": "PASS",
+      "expected": "same signal when evaluated on the same prefix",
+      "actual": "before=null prefix=null"
+    },
+    {
+      "id": "STR-stochastic-bull",
+      "area": "strategy",
+      "title": "Stochastic Oscillator on bull series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-stochastic-bear",
+      "area": "strategy",
+      "title": "Stochastic Oscillator on bear series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-stochastic-sideways",
+      "area": "strategy",
+      "title": "Stochastic Oscillator on sideways series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-stochastic-crash",
+      "area": "strategy",
+      "title": "Stochastic Oscillator on crash series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-stochastic-gap-up",
+      "area": "strategy",
+      "title": "Stochastic Oscillator on gap-up series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-stochastic-short-history",
+      "area": "strategy",
+      "title": "Stochastic Oscillator on short-history series",
+      "status": "PASS",
+      "expected": "no signal before warm-up",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-stochastic-lookahead",
+      "area": "strategy",
+      "title": "Stochastic Oscillator decision on prefix ignores a later appended bar",
+      "status": "PASS",
+      "expected": "same signal when evaluated on the same prefix",
+      "actual": "before=null prefix=null"
+    },
+    {
+      "id": "STR-adx-bull",
+      "area": "strategy",
+      "title": "ADX Trend Strength on bull series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-adx-bear",
+      "area": "strategy",
+      "title": "ADX Trend Strength on bear series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-adx-sideways",
+      "area": "strategy",
+      "title": "ADX Trend Strength on sideways series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-adx-crash",
+      "area": "strategy",
+      "title": "ADX Trend Strength on crash series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-adx-gap-up",
+      "area": "strategy",
+      "title": "ADX Trend Strength on gap-up series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-adx-short-history",
+      "area": "strategy",
+      "title": "ADX Trend Strength on short-history series",
+      "status": "PASS",
+      "expected": "no signal before warm-up",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-adx-lookahead",
+      "area": "strategy",
+      "title": "ADX Trend Strength decision on prefix ignores a later appended bar",
+      "status": "PASS",
+      "expected": "same signal when evaluated on the same prefix",
+      "actual": "before=null prefix=null"
+    },
+    {
+      "id": "STR-vwap-bull",
+      "area": "strategy",
+      "title": "VWAP Reversion on bull series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "SELL @ 179 (Price above VWAP (169.50))"
+    },
+    {
+      "id": "STR-vwap-bear",
+      "area": "strategy",
+      "title": "VWAP Reversion on bear series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "BUY @ 101 (Price below VWAP (110.50))"
+    },
+    {
+      "id": "STR-vwap-sideways",
+      "area": "strategy",
+      "title": "VWAP Reversion on sideways series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-vwap-crash",
+      "area": "strategy",
+      "title": "VWAP Reversion on crash series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "BUY @ 60 (Price below VWAP (94.75))"
+    },
+    {
+      "id": "STR-vwap-gap-up",
+      "area": "strategy",
+      "title": "VWAP Reversion on gap-up series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "SELL @ 132 (Price above VWAP (104.65))"
+    },
+    {
+      "id": "STR-vwap-short-history",
+      "area": "strategy",
+      "title": "VWAP Reversion on short-history series",
+      "status": "PASS",
+      "expected": "no signal before warm-up",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-vwap-lookahead",
+      "area": "strategy",
+      "title": "VWAP Reversion decision on prefix ignores a later appended bar",
+      "status": "PASS",
+      "expected": "same signal when evaluated on the same prefix",
+      "actual": "before=SELL prefix=SELL"
+    },
+    {
+      "id": "STR-golden_cross-bull",
+      "area": "strategy",
+      "title": "Golden / Death Cross on bull series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-golden_cross-bear",
+      "area": "strategy",
+      "title": "Golden / Death Cross on bear series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-golden_cross-sideways",
+      "area": "strategy",
+      "title": "Golden / Death Cross on sideways series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-golden_cross-crash",
+      "area": "strategy",
+      "title": "Golden / Death Cross on crash series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-golden_cross-gap-up",
+      "area": "strategy",
+      "title": "Golden / Death Cross on gap-up series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-golden_cross-short-history",
+      "area": "strategy",
+      "title": "Golden / Death Cross on short-history series",
+      "status": "PASS",
+      "expected": "no signal before warm-up",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-golden_cross-lookahead",
+      "area": "strategy",
+      "title": "Golden / Death Cross decision on prefix ignores a later appended bar",
+      "status": "PASS",
+      "expected": "same signal when evaluated on the same prefix",
+      "actual": "before=null prefix=null"
+    },
+    {
+      "id": "STR-breakout-bull",
+      "area": "strategy",
+      "title": "Price Breakout on bull series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-breakout-bear",
+      "area": "strategy",
+      "title": "Price Breakout on bear series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "SELL @ 101 (Breakdown below 20-bar low)"
+    },
+    {
+      "id": "STR-breakout-sideways",
+      "area": "strategy",
+      "title": "Price Breakout on sideways series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-breakout-crash",
+      "area": "strategy",
+      "title": "Price Breakout on crash series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "SELL @ 60 (Breakdown below 20-bar low)"
+    },
+    {
+      "id": "STR-breakout-gap-up",
+      "area": "strategy",
+      "title": "Price Breakout on gap-up series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-breakout-short-history",
+      "area": "strategy",
+      "title": "Price Breakout on short-history series",
+      "status": "PASS",
+      "expected": "no signal before warm-up",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-breakout-lookahead",
+      "area": "strategy",
+      "title": "Price Breakout decision on prefix ignores a later appended bar",
+      "status": "PASS",
+      "expected": "same signal when evaluated on the same prefix",
+      "actual": "before=null prefix=null"
+    },
+    {
+      "id": "STR-mean_reversion-bull",
+      "area": "strategy",
+      "title": "Mean Reversion (Z-Score) on bull series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-mean_reversion-bear",
+      "area": "strategy",
+      "title": "Mean Reversion (Z-Score) on bear series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-mean_reversion-sideways",
+      "area": "strategy",
+      "title": "Mean Reversion (Z-Score) on sideways series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-mean_reversion-crash",
+      "area": "strategy",
+      "title": "Mean Reversion (Z-Score) on crash series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "BUY @ 60 (Mean reversion: Z-score -2.76 (oversold))"
+    },
+    {
+      "id": "STR-mean_reversion-gap-up",
+      "area": "strategy",
+      "title": "Mean Reversion (Z-Score) on gap-up series",
+      "status": "PASS",
+      "expected": "evaluates without throwing; signal or hold",
+      "actual": "SELL @ 132 (Mean reversion: Z-score 2.47 (overbought))"
+    },
+    {
+      "id": "STR-mean_reversion-short-history",
+      "area": "strategy",
+      "title": "Mean Reversion (Z-Score) on short-history series",
+      "status": "PASS",
+      "expected": "no signal before warm-up",
+      "actual": "HOLD/null"
+    },
+    {
+      "id": "STR-mean_reversion-lookahead",
+      "area": "strategy",
+      "title": "Mean Reversion (Z-Score) decision on prefix ignores a later appended bar",
+      "status": "PASS",
+      "expected": "same signal when evaluated on the same prefix",
+      "actual": "before=null prefix=null"
+    },
+    {
+      "id": "STR-SMA-ORACLE",
+      "area": "strategy",
+      "title": "SMA buy agrees with independent SMA crossover",
+      "status": "PASS",
+      "expected": "BUY",
+      "actual": "BUY"
+    },
+    {
+      "id": "STR-ZERO-PRICE",
+      "area": "strategy",
+      "title": "RSI on zero prices does not throw",
+      "status": "PASS",
+      "expected": "no exception",
+      "actual": "null"
+    },
+    {
+      "id": "STR-BREAKOUT-LOWVOL",
+      "area": "strategy",
+      "title": "Breakout does not buy when volume confirmation fails",
+      "status": "PASS",
+      "expected": "no BUY",
+      "actual": "null"
+    },
+    {
+      "id": "OWN-GATE",
+      "area": "ownership",
+      "title": "Position manager denies Strategy B exit of Strategy A position",
+      "status": "PASS",
+      "expected": "denied",
+      "actual": "Exit denied — position owned by Strategy A"
+    },
+    {
+      "id": "OWN-OWNER",
+      "area": "ownership",
+      "title": "Strategy A can exit its own position",
+      "status": "PASS",
+      "expected": "allowed",
+      "actual": "allowed"
+    },
+    {
+      "id": "OWN-LOSS-QUEUE",
+      "area": "ownership",
+      "title": "Strategy B sell at ₹90 cannot queue an exit of Strategy A position bought at ₹100",
+      "status": "PASS",
+      "expected": "empty sell queue because price is below entry and below take-profit",
+      "actual": "blocked"
+    },
+    {
+      "id": "OWN-CROSS-STRATEGY",
+      "area": "ownership",
+      "title": "Strategy B profit sell is blocked unless it owns the position",
+      "status": "FAIL",
+      "expected": "Strategy B must not close Strategy A unless a documented rule authorizes it",
+      "actual": "queued exit owner=strategy_a reason=OWNER_STRATEGY_EXIT rewrittenToOwner=true signalStrategies=Strategy B",
+      "evidence": "enableEntryConnectedExits consolidates compatible sells and stamps the position owner"
+    },
+    {
+      "id": "OWN-EXEC-GATE",
+      "area": "ownership",
+      "title": "Execution gate blocks Strategy B sell when owner id is Strategy B",
+      "status": "PASS",
+      "expected": "blocked",
+      "actual": "Exit denied — position owned by Strategy A"
+    },
+    {
+      "id": "RISK-SL-4",
+      "area": "risk",
+      "title": "Default 4% stop triggers at -4%",
+      "status": "PASS",
+      "expected": "stop_loss at ltp 96",
+      "actual": "stop_loss"
+    },
+    {
+      "id": "RISK-SL-3",
+      "area": "risk",
+      "title": "Default 4% stop does not trigger at -3%",
+      "status": "PASS",
+      "expected": "no exit at -3% when stop is 4%",
+      "actual": "null"
+    },
+    {
+      "id": "RISK-SL-2PCT",
+      "area": "risk",
+      "title": "Configured 2% stop is interpreted as 2 percent",
+      "status": "PASS",
+      "expected": "stop_loss when price is 98 vs cost 100 and stop is 2",
+      "actual": "stop_loss"
+    },
+    {
+      "id": "RISK-MAX-ORDER",
+      "area": "risk",
+      "title": "Paper max order value blocks oversized buy",
+      "status": "PASS",
+      "expected": "blocked",
+      "actual": "Order exceeds paper max per trade (₹5000)"
+    },
+    {
+      "id": "RISK-MAX-POS",
+      "area": "risk",
+      "title": "Max positions blocks another buy",
+      "status": "PASS",
+      "expected": "blocked",
+      "actual": "Max positions (10) reached"
+    },
+    {
+      "id": "RISK-DAILY-LOSS-DEFAULT",
+      "area": "risk",
+      "title": "Default max daily loss of 0 does not block buys",
+      "status": "FAIL",
+      "expected": "A configured daily loss cap should exist before real money. Default 0 disables the check.",
+      "actual": "allowed with maxDailyLoss 0"
+    },
+    {
+      "id": "RISK-SL-DISABLED",
+      "area": "risk",
+      "title": "Disabling auto stop loss leaves a -10% position open",
+      "status": "PASS",
+      "expected": "no stop exit when autoStopLoss is false",
+      "actual": "exits=0"
+    },
+    {
+      "id": "RISK-TRAIL-BEFORE-STOP",
+      "area": "risk",
+      "title": "At -2% with a 4% stop, trailing stop may still exit after a prior peak",
+      "status": "FAIL",
+      "expected": "stop loss has priority; -2% is inside a 4% stop, so trail should not replace a stop that has not hit only if trail is armed",
+      "actual": "trailing_stop",
+      "evidence": "Existing unit test expected stop_loss for a 2% default that is no longer the default."
+    },
+    {
+      "id": "SET-STOP-DEFAULT",
+      "area": "settings",
+      "title": "Paper automation stop loss matches DEFAULT_SETTINGS",
+      "status": "PASS",
+      "expected": "4",
+      "actual": "4"
+    },
+    {
+      "id": "SET-MAXPOS-DEFAULT",
+      "area": "settings",
+      "title": "Paper automation max positions matches DEFAULT_SETTINGS",
+      "status": "PASS",
+      "expected": "10",
+      "actual": "10",
+      "evidence": "resolveAutomationSettings falls back to 5 when maxPositions is missing; DEFAULT is 10"
+    },
+    {
+      "id": "SET-FEES-DEFAULT",
+      "area": "settings",
+      "title": "Paper brokerage simulation default",
+      "status": "FAIL",
+      "expected": "charges simulated for realistic paper P&L",
+      "actual": "simulateBrokerage=false"
+    },
+    {
+      "id": "SET-LIVE-KILL",
+      "area": "settings",
+      "title": "Live auto trading default is off",
+      "status": "PASS",
+      "expected": "false",
+      "actual": "false"
+    },
+    {
+      "id": "BT-MACD-FALLBACK",
+      "area": "backtest",
+      "title": "MACD backtest uses the MACD engine rather than SMA",
+      "status": "FAIL",
+      "expected": "MACD trades differ from SMA on the same candles, or MACD is explicitly unsupported",
+      "actual": "identical trade list, smaTrades=6 macdTrades=6"
+    },
+    {
+      "id": "BT-SAME-BAR",
+      "area": "backtest",
+      "title": "Backtest fill timing versus signal bar",
+      "status": "FAIL",
+      "expected": "Signal computed on bar close should fill on the next bar open, not the same close",
+      "actual": "first buy at 2024-02-11T00:00:00.000Z price 112.713 (slippage-adjusted close of the signal bar)"
+    },
+    {
+      "id": "BT-SL-TP",
+      "area": "backtest",
+      "title": "Backtest applies stop-loss and target inside the candle loop",
+      "status": "FAIL",
+      "expected": "stop and target checked on each bar, with a conservative rule if both are touched",
+      "actual": "runBacktest exits only on strategy SELL or end-of-period liquidation"
+    },
+    {
+      "id": "MKT-HOLIDAY",
+      "area": "market-data",
+      "title": "isMarketOpen consults an NSE holiday calendar",
+      "status": "FAIL",
+      "expected": "weekdays that are exchange holidays return closed",
+      "actual": "isMarketOpen only rejects Saturday and Sunday and uses 09:15-15:30 IST"
+    },
+    {
+      "id": "PERF-10",
+      "area": "performance",
+      "title": "Evaluate 12 strategies on 10 symbols x 250 daily bars",
+      "status": "PASS",
+      "expected": "completes under 15s locally without external calls",
+      "actual": "19.2 ms"
+    },
+    {
+      "id": "PERF-50",
+      "area": "performance",
+      "title": "Evaluate 12 strategies on 50 symbols x 250 daily bars",
+      "status": "PASS",
+      "expected": "completes under 15s locally without external calls",
+      "actual": "48.1 ms"
+    },
+    {
+      "id": "PERF-100",
+      "area": "performance",
+      "title": "Evaluate 12 strategies on 100 symbols x 250 daily bars",
+      "status": "PASS",
+      "expected": "completes under 15s locally without external calls",
+      "actual": "38.1 ms"
+    },
+    {
+      "id": "PERF-500",
+      "area": "performance",
+      "title": "Evaluate 12 strategies on 500 symbols x 250 daily bars",
+      "status": "PASS",
+      "expected": "completes under 15s locally without external calls",
+      "actual": "208.3 ms"
+    }
+  ]
+}
