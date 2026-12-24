@@ -1,10 +1,12 @@
 import type { OHLC } from "@/types";
 import { applyBacktestFriction } from "@/lib/backtest/charges";
 import { resolveBacktestQty } from "@/lib/backtest/position-size";
-import { movingAverageCrossover } from "@/lib/strategies/engines/moving-average-crossover";
-import { rsiMeanReversion } from "@/lib/strategies/engines/rsi-mean-reversion";
-import type { StructuredSignal } from "@/lib/trading/structured-signal";
-import { BaseStrategy } from "@/lib/strategies/base-strategy";
+import { evaluateStrategyByType } from "@/lib/strategies/evaluate-by-type";
+import {
+  inferStrategyType,
+  STRATEGY_DEFINITIONS,
+  type StrategyType,
+} from "@/lib/strategies/definitions";
 
 export interface BacktestParams {
   strategyId: string;
@@ -17,6 +19,8 @@ export interface BacktestParams {
   strategyParams?: Record<string, number>;
   slippagePct?: number;
   product?: "CNC" | "MIS";
+  stopLossPercent?: number;
+  takeProfitPercent?: number;
 }
 
 export interface BacktestTrade {
@@ -52,15 +56,6 @@ export interface BacktestResult {
   equityCurve: { timestamp: string; equity: number }[];
 }
 
-function pickStrategy(id: string): BaseStrategy | null {
-  const key = id.toLowerCase();
-  if (key.includes("rsi") || key === "mean_reversion") return rsiMeanReversion;
-  if (key.includes("sma") || key.includes("ma") || key.includes("crossover")) {
-    return movingAverageCrossover;
-  }
-  return movingAverageCrossover;
-}
-
 function stdDev(values: number[]): number {
   if (values.length < 2) return 0;
   const mean = values.reduce((a, b) => a + b, 0) / values.length;
@@ -69,10 +64,15 @@ function stdDev(values: number[]): number {
 }
 
 /**
- * Candle-by-candle backtest — no look-ahead (only data <= index i).
+ * Signal is computed on bar close. The fill is the next bar open.
+ * A strategy sell at the open happens before that bar's stop or target.
+ * If a bar touches both stop and target, the stop is assumed to fill first.
+ * A gap through the stop or target fills at the open.
  */
 export function runBacktest(candles: OHLC[], params: BacktestParams): BacktestResult {
-  const strategy = pickStrategy(params.strategyId);
+  const strategyType: StrategyType =
+    STRATEGY_DEFINITIONS.find((d) => d.id === params.strategyId)?.id ??
+    inferStrategyType(params.strategyId);
   const symbol = params.symbol.toUpperCase();
   const filtered = candles
     .filter((c) => c.date >= params.startDate && c.date <= params.endDate)
@@ -80,12 +80,10 @@ export function runBacktest(candles: OHLC[], params: BacktestParams): BacktestRe
 
   let cash = params.initialCapital;
   let position = 0;
-  let avgCost = 0;
-  /** Cash spent on open position (negative), includes buy charges. */
   let entryCashDelta = 0;
+  let entryPrice = 0;
   const trades: BacktestTrade[] = [];
   const equityCurve: { timestamp: string; equity: number }[] = [];
-  const tradePnls: number[] = [];
   let wins = 0;
   let grossProfit = 0;
   let grossLoss = 0;
@@ -94,98 +92,20 @@ export function runBacktest(candles: OHLC[], params: BacktestParams): BacktestRe
   const dailyReturns: number[] = [];
   let lastEquity = params.initialCapital;
   let lastEntryQty = 1;
+  const stopPct = params.stopLossPercent ?? params.strategyParams?.stopLossPercent ?? 4;
+  const targetPct = params.takeProfitPercent ?? params.strategyParams?.takeProfitPercent ?? 5;
+  let pending: { action: "BUY" | "SELL"; reason: string } | null = null;
 
-  const minBars = 30;
-  for (let i = minBars; i < filtered.length; i++) {
-    const window = filtered.slice(0, i + 1);
-    const bar = filtered[i];
-
-    let sig: StructuredSignal | null = null;
-    if (strategy) {
-      sig = strategy.evaluate(symbol, window, params.strategyParams ?? {});
-    }
-
-    const qty = resolveBacktestQty(cash, bar.close, params.strategyParams);
-
-    if (sig?.signalType === "BUY" && position === 0 && cash > bar.close * qty) {
-      const fr = applyBacktestFriction({
-        side: "BUY",
-        qty,
-        price: bar.close,
-        slippagePct: params.slippagePct,
-        product: params.product,
-      });
-      if (cash + fr.cashDelta >= 0) {
-        cash += fr.cashDelta;
-        position = qty;
-        avgCost = fr.fillPrice;
-        entryCashDelta = fr.cashDelta;
-        lastEntryQty = qty;
-        trades.push({
-          side: "BUY",
-          price: fr.fillPrice,
-          qty,
-          timestamp: bar.date.toISOString(),
-          charges: fr.charges,
-          reason: sig.reason,
-        });
-      }
-    } else if (
-      (sig?.signalType === "SELL" || sig?.signalType === "EXIT") &&
-      position > 0
-    ) {
-      const fr = applyBacktestFriction({
-        side: "SELL",
-        qty: position,
-        price: bar.close,
-        slippagePct: params.slippagePct,
-        product: params.product,
-      });
-      cash += fr.cashDelta;
-      const pnl = fr.cashDelta + entryCashDelta;
-      tradePnls.push(pnl);
-      if (pnl > 0) {
-        wins += 1;
-        grossProfit += pnl;
-      } else if (pnl < 0) {
-        grossLoss += Math.abs(pnl);
-      }
-      trades.push({
-        side: "SELL",
-        price: fr.fillPrice,
-        qty: position,
-        timestamp: bar.date.toISOString(),
-        charges: fr.charges,
-        reason: sig?.reason ?? "Exit",
-      });
-      position = 0;
-      avgCost = 0;
-      entryCashDelta = 0;
-    }
-
-    const equity = cash + position * bar.close;
-    equityCurve.push({ timestamp: bar.date.toISOString(), equity });
-    if (equity > peak) peak = equity;
-    const dd = peak > 0 ? ((peak - equity) / peak) * 100 : 0;
-    if (dd > maxDrawdown) maxDrawdown = dd;
-
-    const ret = (equity - lastEquity) / lastEquity;
-    if (Number.isFinite(ret)) dailyReturns.push(ret);
-    lastEquity = equity;
-  }
-
-  const lastBar = filtered[filtered.length - 1];
-  if (position > 0 && lastBar) {
+  const closePosition = (bar: OHLC, rawPrice: number, reason: string) => {
     const fr = applyBacktestFriction({
       side: "SELL",
       qty: position,
-      price: lastBar.close,
+      price: rawPrice,
       slippagePct: params.slippagePct,
       product: params.product,
     });
     cash += fr.cashDelta;
     const pnl = fr.cashDelta + entryCashDelta;
-    tradePnls.push(pnl);
     if (pnl > 0) {
       wins += 1;
       grossProfit += pnl;
@@ -196,18 +116,100 @@ export function runBacktest(candles: OHLC[], params: BacktestParams): BacktestRe
       side: "SELL",
       price: fr.fillPrice,
       qty: position,
-      timestamp: lastBar.date.toISOString(),
+      timestamp: bar.date.toISOString(),
       charges: fr.charges,
-      reason: "End-of-period exit",
+      reason,
     });
     position = 0;
     entryCashDelta = 0;
+    entryPrice = 0;
+  };
+
+  const applyRiskExit = (bar: OHLC) => {
+    if (position <= 0 || entryPrice <= 0) return;
+    const stop = entryPrice * (1 - stopPct / 100);
+    const target = entryPrice * (1 + targetPct / 100);
+    const stopHit = stopPct > 0 && bar.low <= stop;
+    const targetHit = targetPct > 0 && bar.high >= target;
+    if (stopHit) {
+      const gapPrice = bar.open < stop ? bar.open : stop;
+      closePosition(bar, gapPrice, "Stop loss");
+    } else if (targetHit) {
+      const gapPrice = bar.open > target ? bar.open : target;
+      closePosition(bar, gapPrice, "Target");
+    }
+  };
+
+  const minBars = 30;
+  for (let i = 0; i < filtered.length; i++) {
+    const bar = filtered[i];
+
+    if (pending?.action === "SELL" && position > 0) {
+      closePosition(bar, bar.open, pending.reason);
+    } else if (pending?.action === "BUY" && position === 0) {
+      const qty = resolveBacktestQty(cash, bar.open, params.strategyParams);
+      if (qty > 0 && cash > bar.open * qty) {
+        const fr = applyBacktestFriction({
+          side: "BUY",
+          qty,
+          price: bar.open,
+          slippagePct: params.slippagePct,
+          product: params.product,
+        });
+        if (cash + fr.cashDelta >= 0) {
+          cash += fr.cashDelta;
+          position = qty;
+          entryPrice = fr.fillPrice;
+          entryCashDelta = fr.cashDelta;
+          lastEntryQty = qty;
+          trades.push({
+            side: "BUY",
+            price: fr.fillPrice,
+            qty,
+            timestamp: bar.date.toISOString(),
+            charges: fr.charges,
+            reason: pending.reason,
+          });
+        }
+      }
+    }
+    pending = null;
+
+    applyRiskExit(bar);
+
+    if (i + 1 < filtered.length && i + 1 >= minBars) {
+      const window = filtered.slice(0, i + 1);
+      const signal = evaluateStrategyByType(
+        strategyType,
+        window,
+        params.strategyParams ?? {},
+        symbol
+      );
+      if (signal?.action === "BUY" && position === 0) {
+        pending = { action: "BUY", reason: signal.reason };
+      } else if (signal?.action === "SELL" && position > 0) {
+        pending = { action: "SELL", reason: signal.reason };
+      }
+    }
+
+    const equity = cash + position * bar.close;
+    equityCurve.push({ timestamp: bar.date.toISOString(), equity });
+    if (equity > peak) peak = equity;
+    const dd = peak > 0 ? ((peak - equity) / peak) * 100 : 0;
+    if (dd > maxDrawdown) maxDrawdown = dd;
+    const ret = lastEquity > 0 ? (equity - lastEquity) / lastEquity : 0;
+    if (Number.isFinite(ret)) dailyReturns.push(ret);
+    lastEquity = equity;
+  }
+
+  const lastBar = filtered[filtered.length - 1];
+  if (position > 0 && lastBar) {
+    closePosition(lastBar, lastBar.close, "End-of-period exit");
   }
 
   const finalCapital = cash;
-  const closedRoundTrips = tradePnls.length;
-  const winRate =
-    closedRoundTrips > 0 ? (wins / closedRoundTrips) * 100 : 0;
+  const sellCount = trades.filter((t) => t.side === "SELL").length;
+  const winRate = sellCount > 0 ? (wins / sellCount) * 100 : 0;
   const profitFactor =
     grossLoss > 0
       ? grossProfit / grossLoss
@@ -219,7 +221,6 @@ export function runBacktest(candles: OHLC[], params: BacktestParams): BacktestRe
     : 0;
   const sd = stdDev(dailyReturns);
   const sharpeRatio = sd > 0 ? (meanRet / sd) * Math.sqrt(252) : 0;
-
   const netPnL = finalCapital - params.initialCapital;
 
   return {
@@ -236,7 +237,7 @@ export function runBacktest(candles: OHLC[], params: BacktestParams): BacktestRe
     maxDrawdownPct: roundPct(maxDrawdown),
     sharpeRatio: round2(sharpeRatio),
     totalTrades: trades.length,
-    closedRoundTrips,
+    closedRoundTrips: sellCount,
     grossProfit: roundMoney(grossProfit),
     grossLoss: roundMoney(grossLoss),
     typicalQty: lastEntryQty,
@@ -253,7 +254,6 @@ function roundMoney(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-/** Keep small % visible (e.g. −0.03% not 0%). */
 function roundPct(n: number): number {
   if (Math.abs(n) > 0 && Math.abs(n) < 0.01) {
     return Math.round(n * 10000) / 10000;

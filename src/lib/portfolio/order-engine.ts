@@ -129,6 +129,17 @@ export function executePortfolioDecision(
     // Risk % marks off market fill — charges affect cash only, not stop/target distance.
     const entryMark = fillPrice;
     const existingOpen = getOpenPositions(current, { symbol: sym, exchange: ex })[0];
+    if (
+      existingOpen &&
+      decision.ownerStrategyId !== existingOpen.ownerStrategyId &&
+      decision.ownerStrategyId !== "manual"
+    ) {
+      return {
+        state: current,
+        executed: false,
+        message: `Add-on denied — position owned by ${existingOpen.ownerStrategyName ?? existingOpen.ownerStrategyId}`,
+      };
+    }
 
     const strength =
       decision.buySignalCount != null && decision.buySignalCount > 0
@@ -197,6 +208,24 @@ export function executePortfolioDecision(
 
   if (!decision.positionId) {
     return { state: current, executed: false, message: "No position to exit" };
+  }
+
+  const openForExit = getOpenPositions(current, { symbol: sym, exchange: ex }).find(
+    (p) => p.id === decision.positionId
+  );
+  const requester = decision.ownerStrategyId;
+  if (
+    openForExit &&
+    (!requester ||
+      (requester !== openForExit.ownerStrategyId &&
+        requester !== "manual" &&
+        requester !== "risk_guard"))
+  ) {
+    return {
+      state: current,
+      executed: false,
+      message: `Exit denied — position owned by ${openForExit.ownerStrategyName ?? openForExit.ownerStrategyId}`,
+    };
   }
 
   const sellQty = qty;

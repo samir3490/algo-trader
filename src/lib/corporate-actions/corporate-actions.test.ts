@@ -190,7 +190,7 @@ describe("CA gap guard on risk exits", () => {
 
   it("still stops on real −3% loss without CA gap", () => {
     const p = pos({ entryPrice: 100, ltp: 97, peakPrice: 101 });
-    const sig = evaluateStopLossExit(p, baseSettings, {
+    const sig = evaluateStopLossExit(p, { ...baseSettings, stopLossPercent: 2 }, {
       dayChangePercent: -2,
       caGapGuard: true,
     });

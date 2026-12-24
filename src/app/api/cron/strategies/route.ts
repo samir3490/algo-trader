@@ -126,8 +126,26 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const result = await runStrategiesForAllUsers({ invokedBy: "cron" });
-    return NextResponse.json({ ...result, dhanRenew });
+    const { acquireStrategyScanLock, releaseStrategyScanLock } = await import(
+      "@/lib/strategies/scan-lock"
+    );
+    const locked = await acquireStrategyScanLock();
+    if (!locked) {
+      return NextResponse.json({
+        ok: true,
+        skipped: true,
+        reason: "Strategy scan already running",
+        ranAt: new Date().toISOString(),
+        invokedBy: "cron",
+        dhanRenew,
+      });
+    }
+    try {
+      const result = await runStrategiesForAllUsers({ invokedBy: "cron" });
+      return NextResponse.json({ ...result, dhanRenew });
+    } finally {
+      await releaseStrategyScanLock().catch(() => undefined);
+    }
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Cron run failed";
     console.error("Cron strategies error:", error);

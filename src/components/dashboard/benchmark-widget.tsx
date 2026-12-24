@@ -51,9 +51,13 @@ export default function BenchmarkWidget() {
         const times = trades.map((t) => tradeExecutedAtMs(t)).filter((n) => n > 0);
         const startMs = Math.min(...times);
         const endMs = Math.max(...times);
+        const token = user ? await user.getIdToken() : "";
         const res = await fetch("/api/analytics/benchmark", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
           body: JSON.stringify({
             paperReturnPct: analytics.overall.totalReturnPct,
             initialCapital: starting,

@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { verifyRequestUser } from "@/lib/api/verify-user";
 
 // In-memory paper trading state (in production, use database)
 let paperPortfolio = {
@@ -23,7 +24,11 @@ let paperPortfolio = {
   }>,
 };
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const auth = await verifyRequestUser(request);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
   const investedValue = paperPortfolio.holdings.reduce(
     (sum, h) => sum + h.avgPrice * h.quantity, 0
   );
@@ -49,7 +54,11 @@ export async function GET() {
   });
 }
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
+  const auth = await verifyRequestUser(request);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
   const body = await request.json();
 
   if (body.action === "reset") {

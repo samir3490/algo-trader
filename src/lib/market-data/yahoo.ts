@@ -16,6 +16,8 @@ export interface MarketQuoteResult {
   change: number;
   changePercent: number;
   source: "yahoo";
+  delayed: boolean;
+  quoteTime: string | null;
 }
 
 export async function fetchYahooQuote(
@@ -68,5 +70,10 @@ export async function fetchYahooQuote(
     change,
     changePercent,
     source: "yahoo",
+    delayed: true,
+    quoteTime:
+      Number(meta.regularMarketTime) > 0
+        ? new Date(Number(meta.regularMarketTime) * 1000).toISOString()
+        : null,
   };
 }

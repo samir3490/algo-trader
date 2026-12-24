@@ -590,13 +590,17 @@ export function applyPaperRiskExits(
   state: PaperTradingState,
   settings: AppSettings,
   now = new Date(),
-  marketBySymbol?: Record<string, RiskExitMarketContext>
+  marketBySymbol?: Record<string, RiskExitMarketContext>,
+  freshPriceSymbols?: ReadonlySet<string>
 ): { state: PaperTradingState; exits: RiskExitSignal[] } {
   let current = ensurePositions(state);
   const exits: RiskExitSignal[] = [];
   const open = getOpenPositions(current);
+  const hasFreshPrice = (symbol: string) =>
+    !freshPriceSymbols || freshPriceSymbols.has(symbol.trim().toUpperCase());
 
   for (const position of open) {
+    if (!hasFreshPrice(position.symbol)) continue;
     const signal = evaluatePositionRiskExit(
       position,
       settings,
@@ -651,7 +655,7 @@ export function applyPaperRiskExits(
           (h.exchange || "NSE").trim().toUpperCase() ===
             (signal.exchange || "NSE").trim().toUpperCase()
       );
-      if (!holding) continue;
+      if (!holding || !hasFreshPrice(holding.symbol)) continue;
 
       const result = paperSellHolding(
         current,

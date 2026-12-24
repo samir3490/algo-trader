@@ -269,9 +269,13 @@ export default function AnalyticsPanel() {
     setBenchmarkLoading(true);
     setBenchmarkError("");
     try {
+      const token = user ? await user.getIdToken() : "";
       const res = await fetch("/api/analytics/benchmark", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           paperReturnPct: analytics.overall.totalReturnPct,
           initialCapital: startingBalance,

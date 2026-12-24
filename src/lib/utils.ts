@@ -1,5 +1,6 @@
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { isNseEquityHoliday } from "@/lib/market-data/nse-holidays";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -199,14 +200,14 @@ export function formatPercent(value: number): string {
   return `${sign}${value.toFixed(2)}%`;
 }
 
-export function isMarketOpen(): boolean {
-  const now = new Date();
+export function isMarketOpen(now = new Date()): boolean {
   const ist = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
   const hours = ist.getHours();
   const minutes = ist.getMinutes();
   const day = ist.getDay();
 
   if (day === 0 || day === 6) return false;
+  if (isNseEquityHoliday(now)) return false;
 
   const timeInMinutes = hours * 60 + minutes;
   const marketOpen = 9 * 60 + 15; // 9:15 AM

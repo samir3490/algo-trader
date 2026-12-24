@@ -180,8 +180,9 @@ export function consolidateCompatibleSellOpinions(
 
   const sellCounts = new Map<string, number>();
   const sellStrategyNames = new Map<string, string[]>();
+  const sellStrategyIds = new Map<string, string[]>();
   const confidenceSums = new Map<string, number>();
-  const bestSell = new Map<string, StrategyOpinion>();
+  const ownerSell = new Map<string, StrategyOpinion>();
 
   for (const op of compatible) {
     const key = symKey(op.symbol, op.exchange);
@@ -190,19 +191,24 @@ export function consolidateCompatibleSellOpinions(
     const names = sellStrategyNames.get(key) ?? [];
     if (!names.includes(op.strategyName)) names.push(op.strategyName);
     sellStrategyNames.set(key, names);
-    const existing = bestSell.get(key);
-    if (!existing || op.confidence > existing.confidence) {
-      bestSell.set(key, op);
+    const ids = sellStrategyIds.get(key) ?? [];
+    if (!ids.includes(op.strategyId)) ids.push(op.strategyId);
+    sellStrategyIds.set(key, ids);
+    if (op.strategyId === position.ownerStrategyId) {
+      ownerSell.set(key, op);
     }
   }
 
-  return [...bestSell.values()].map((op) => {
+  // Other strategies may confirm, but only the owner can originate the exit.
+  return [...ownerSell.values()].map((op) => {
     const key = symKey(op.symbol, op.exchange);
     const confidenceSum = confidenceSums.get(key) ?? op.confidence;
     return {
       ...op,
+      strategyId: position.ownerStrategyId,
       sellSignalCount: sellCounts.get(key) ?? 1,
       signalStrategyNames: sellStrategyNames.get(key) ?? [op.strategyName],
+      signalStrategyIds: sellStrategyIds.get(key) ?? [op.strategyId],
       confidenceSum,
       scanConfidence: confidenceSum,
     };

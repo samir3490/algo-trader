@@ -3,11 +3,16 @@ import { marketDataService } from "@/lib/services/market-data-service";
 import { runBacktest } from "@/lib/backtest/engine";
 import { writeSystemLog } from "@/lib/core/system-log";
 import { getPrisma } from "@/lib/db";
+import { verifyRequestUser } from "@/lib/api/verify-user";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
+  const auth = await verifyRequestUser(request);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
   try {
     const body = await request.json();
     const symbol = String(body.symbol ?? "").trim().toUpperCase();
@@ -48,6 +53,8 @@ export async function POST(request: NextRequest) {
       strategyParams: body.strategyParams ?? {},
       slippagePct: Number(body.slippagePct ?? 0.05),
       product: body.product === "MIS" ? "MIS" : "CNC",
+      stopLossPercent: Number(body.stopLossPercent ?? 4),
+      takeProfitPercent: Number(body.takeProfitPercent ?? 5),
     });
 
     const prisma = getPrisma();

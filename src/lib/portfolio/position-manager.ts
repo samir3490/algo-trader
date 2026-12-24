@@ -287,6 +287,7 @@ export function closePositionInState(
 
   const pos = positions[idx];
   const qty = Math.min(exitQty ?? pos.quantity, pos.quantity);
+  if (qty <= 0) return { state, closedQty: 0 };
   const now = new Date().toISOString();
 
   if (qty >= pos.quantity) {
@@ -302,12 +303,18 @@ export function closePositionInState(
     );
     if (!closed) return { state, closedQty: 0 };
     positions[idx] = closed;
+  } else if (pos.state === "PARTIAL_EXIT") {
+    // A further partial exit stays in PARTIAL_EXIT; that state cannot transition to itself.
+    positions[idx] = {
+      ...pos,
+      quantity: pos.quantity - qty,
+      ltp: exitPrice > 0 ? exitPrice : pos.ltp,
+    };
   } else {
     const partial = transitionPosition(
       {
         ...pos,
         quantity: pos.quantity - qty,
-        state: "PARTIAL_EXIT",
       },
       "PARTIAL_EXIT"
     );

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { BarChart3, HelpCircle, Loader2, Play } from "lucide-react";
 import { cn, formatCurrency, formatPercent } from "@/lib/utils";
 import { STRATEGY_DEFINITIONS } from "@/lib/strategies/definitions";
+import { useAuth } from "@/lib/auth-context";
 
 const INITIAL_CAPITAL = 1_000_000;
 
@@ -38,6 +39,7 @@ function formatReturnPct(pct: number): string {
 }
 
 export default function BacktestPanel() {
+  const { user } = useAuth();
   const [symbol, setSymbol] = useState("RELIANCE");
   const [strategyId, setStrategyId] = useState("sma");
   const [startDate, setStartDate] = useState(
@@ -55,9 +57,13 @@ export default function BacktestPanel() {
     setError("");
     setResult(null);
     try {
+      const token = user ? await user.getIdToken() : "";
       const res = await fetch("/api/backtest/run", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           symbol,
           strategyId,

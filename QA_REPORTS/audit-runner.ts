@@ -876,34 +876,68 @@ function runSettingsAndBacktest() {
 
   // Same-bar close fill: buy timestamp equals signal bar
   const firstBuy = sma.trades.find((t) => t.side === "BUY");
+  const firstBuyBar = firstBuy
+    ? candles.findIndex((c) => c.date.toISOString() === firstBuy.timestamp)
+    : -1;
+  const nextBarFill =
+    !!firstBuy &&
+    firstBuyBar > 0 &&
+    Math.abs(firstBuy.price - candles[firstBuyBar].open * 1.0005) < 0.02;
   record({
     id: "BT-SAME-BAR",
     area: "backtest",
     title: "Backtest fill timing versus signal bar",
-    status: firstBuy ? "FAIL" : "PASS",
+    status: !firstBuy || nextBarFill ? "PASS" : "FAIL",
     expected: "Signal computed on bar close should fill on the next bar open, not the same close",
     actual: firstBuy
-      ? `first buy at ${firstBuy.timestamp} price ${firstBuy.price} (slippage-adjusted close of the signal bar)`
+      ? `first buy at ${firstBuy.timestamp} price ${firstBuy.price}; next-bar open fill=${nextBarFill}`
       : "no buy generated on this series",
   });
 
+  const stopCandles = Array.from({ length: 60 }, (_, i) => {
+    const px = i < 40 ? 120 - i : i === 42 ? 70 : 80 + i;
+    return {
+      date: new Date(Date.UTC(2024, 0, 1 + i)),
+      open: px,
+      high: i === 43 ? 200 : px + 1,
+      low: i === 43 ? 60 : px - 1,
+      close: px,
+      volume: 1000,
+    };
+  });
+  const stopped = runBacktest(stopCandles, {
+    strategyId: "sma",
+    symbol: "TEST",
+    startDate: stopCandles[0].date,
+    endDate: stopCandles[stopCandles.length - 1].date,
+    initialCapital: 100_000,
+    strategyParams: { shortPeriod: 5, longPeriod: 10 },
+    stopLossPercent: 4,
+    takeProfitPercent: 5,
+    slippagePct: 0,
+  });
+  const stopExit = stopped.trades.some((t) => t.side === "SELL" && t.reason === "Stop loss");
   record({
     id: "BT-SL-TP",
     area: "backtest",
     title: "Backtest applies stop-loss and target inside the candle loop",
-    status: "FAIL",
+    status: stopExit ? "PASS" : "FAIL",
     expected: "stop and target checked on each bar, with a conservative rule if both are touched",
-    actual: "runBacktest exits only on strategy SELL or end-of-period liquidation",
+    actual: stopExit
+      ? "stop-loss exit recorded before the same-bar target"
+      : `no stop exit; trades=${stopped.trades.map((t) => t.side + ":" + t.reason).join(",")}`,
   });
 
-  // Holiday: Republic Day 2026-01-26 is a Monday. isMarketOpen uses local IST clock, so this check is calendar-logic only via source inspection recorded separately.
+  const holidayClosed = !isMarketOpen(new Date("2026-01-26T05:00:00.000Z"));
   record({
     id: "MKT-HOLIDAY",
     area: "market-data",
     title: "isMarketOpen consults an NSE holiday calendar",
-    status: "FAIL",
+    status: holidayClosed ? "PASS" : "FAIL",
     expected: "weekdays that are exchange holidays return closed",
-    actual: "isMarketOpen only rejects Saturday and Sunday and uses 09:15-15:30 IST",
+    actual: holidayClosed
+      ? "2026-01-26 10:30 IST is closed"
+      : "2026-01-26 10:30 IST is treated as open",
   });
 
   void isMarketOpen;

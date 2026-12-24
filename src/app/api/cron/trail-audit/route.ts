@@ -21,8 +21,9 @@ import {
 } from "@/lib/risk/paper-risk-guard";
 import { DEFAULT_SETTINGS } from "@/lib/firebase";
 import { normalizeAppSettings } from "@/lib/settings/normalize-settings";
-import { loadDhanQuoteCreds } from "@/lib/market-data/dhan-quote-creds";
+import { loadServerQuoteCreds } from "@/lib/market-data/server-quote-creds";
 import { resolveLiveQuote } from "@/lib/market-data/resolve-live-quote";
+import { isExecutableQuoteSource } from "@/lib/market-data/resolve-execution-price";
 import { fetchYahooHistory } from "@/lib/market-data/history";
 
 export const dynamic = "force-dynamic";
@@ -76,19 +77,23 @@ export async function GET(request: NextRequest) {
       );
       repairedCount = repaired.repaired;
       const byId = new Map(repaired.positions.map((p) => [p.id, p]));
-      const dhanQuotes = await loadDhanQuoteCreds(userId);
+      const quoteCreds = await loadServerQuoteCreds(userId);
       // Refresh LTP so the trail check uses the latest price vs recovered peak.
       const withLtp: PaperPosition[] = [];
+      const freshPriceSymbols = new Set<string>();
       for (const p of repaired.positions) {
         let ltp = p.ltp;
         try {
           const q = await resolveLiveQuote(
             p.symbol,
             p.exchange || "NSE",
-            null,
-            dhanQuotes
+            quoteCreds.kite,
+            quoteCreds.dhan
           );
-          if (q?.lastPrice && q.lastPrice > 0) ltp = q.lastPrice;
+          if (q?.lastPrice && q.lastPrice > 0 && isExecutableQuoteSource(q.source)) {
+            ltp = q.lastPrice;
+            freshPriceSymbols.add(p.symbol.trim().toUpperCase());
+          }
         } catch {
           /* keep */
         }
@@ -119,7 +124,13 @@ export async function GET(request: NextRequest) {
         ...settingsRaw,
         ...settings,
       });
-      const applied = applyPaperRiskExits(paper, exitSettings);
+      const applied = applyPaperRiskExits(
+        paper,
+        exitSettings,
+        new Date(),
+        undefined,
+        freshPriceSymbols
+      );
       paper = applied.state;
       repairExits = applied.exits.map((e) => ({
         symbol: e.symbol,
@@ -137,13 +148,17 @@ export async function GET(request: NextRequest) {
       const entry = pos.entryPrice;
       const storedPeak = pos.peakPrice ?? entry;
       const storedLtp = pos.ltp;
+      const quoteCreds = await loadServerQuoteCreds(userId);
       const liveQuote = await resolveLiveQuote(
         pos.symbol,
         pos.exchange || "NSE",
-        null,
-        await loadDhanQuoteCreds(userId)
+        quoteCreds.kite,
+        quoteCreds.dhan
       );
-      const liveLtp = liveQuote?.lastPrice ?? storedLtp;
+      const liveLtp =
+        liveQuote?.lastPrice && isExecutableQuoteSource(liveQuote.source)
+          ? liveQuote.lastPrice
+          : storedLtp;
       const dayHigh = liveQuote?.high && liveQuote.high > 0 ? liveQuote.high : liveLtp;
 
       let histHigh: number | null = null;

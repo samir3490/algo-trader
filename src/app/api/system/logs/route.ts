@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getRecentSystemLogs } from "@/lib/core/system-log";
 import { getAdminAuth, getAdminFirestore, isFirebaseAdminConfigured } from "@/lib/firebase-admin";
 import type { UserAuditEntry } from "@/lib/audit/user-audit-log";
 
@@ -26,9 +25,8 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({
-    logs: getRecentSystemLogs(150),
-    source: "memory",
-    hint: "Sign in to load your saved audit history from Firestore.",
-  });
+  return NextResponse.json(
+    { error: "Missing authorization", logs: [] },
+    { status: 401 }
+  );
 }

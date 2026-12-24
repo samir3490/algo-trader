@@ -12,6 +12,7 @@ import { cn, formatPercent } from "@/lib/utils";
 import { STRATEGY_DEFINITIONS } from "@/lib/strategies/definitions";
 import { useTableSort } from "@/hooks/use-table-sort";
 import SortableTh from "@/components/ui/sortable-th";
+import { useAuth } from "@/lib/auth-context";
 
 const INITIAL_CAPITAL = 1_000_000;
 
@@ -52,6 +53,7 @@ function fmtDate(iso: string): string {
 }
 
 export default function BacktestAdvancedPanel() {
+  const { user } = useAuth();
   const [mode, setMode] = useState<Mode>("walk-forward");
   const [symbol, setSymbol] = useState("RELIANCE");
   const [strategyId, setStrategyId] = useState("sma");
@@ -120,9 +122,13 @@ export default function BacktestAdvancedPanel() {
         body.testMonths = testMonths;
       }
 
+      const token = user ? await user.getIdToken() : "";
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify(body),
       });
       const data = await res.json();

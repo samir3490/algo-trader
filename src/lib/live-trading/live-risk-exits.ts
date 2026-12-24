@@ -20,7 +20,8 @@ import { isLiveRuleOn } from "@/lib/settings/live-rules";
 import type { DhanCredentials } from "@/lib/brokers/dhan/client";
 import { loadDhanQuoteCreds } from "@/lib/market-data/dhan-quote-creds";
 import { prefetchDhanQuotes } from "@/lib/market-data/dhan-quotes";
-import { resolveLiveQuote } from "@/lib/market-data/resolve-live-quote";
+import { resolveLiveQuote, type KiteCreds } from "@/lib/market-data/resolve-live-quote";
+import { isExecutableQuoteSource } from "@/lib/market-data/resolve-execution-price";
 import { fetchYahooHistory } from "@/lib/market-data/history";
 import { syncCorporateActions } from "@/lib/corporate-actions/sync";
 import { dayChangePercent } from "@/lib/corporate-actions/detect";
@@ -86,11 +87,12 @@ async function saveAlgoPeaks(
 
 async function refreshLotLtp(
   lot: BrokerLot,
-  dhan?: DhanCredentials | null
+  dhan?: DhanCredentials | null,
+  kite?: KiteCreds | null
 ): Promise<BrokerLot> {
   try {
-    const q = await resolveLiveQuote(lot.symbol, lot.exchange, null, dhan);
-    if (q?.lastPrice && q.lastPrice > 0) {
+    const q = await resolveLiveQuote(lot.symbol, lot.exchange, kite, dhan);
+    if (q?.lastPrice && q.lastPrice > 0 && isExecutableQuoteSource(q.source)) {
       return { ...lot, ltp: q.lastPrice };
     }
   } catch {
@@ -238,7 +240,11 @@ export async function applyLiveRiskExits(
       continue;
     }
 
-    let priced = await refreshLotLtp(lot, dhanQuotes);
+    const kiteCreds =
+      book.apiKey && book.accessToken
+        ? { apiKey: book.apiKey, accessToken: book.accessToken }
+        : null;
+    let priced = await refreshLotLtp(lot, dhanQuotes, kiteCreds);
     let prevPeak = peaks[sym] ?? priced.avgPrice;
     // Recover missed highs when peak never left avg (same bug class as paper).
     if (
@@ -279,10 +285,10 @@ export async function applyLiveRiskExits(
         const q = await resolveLiveQuote(
           priced.symbol,
           priced.exchange,
-          null,
+          kiteCreds,
           dhanQuotes
         );
-        if (q?.close && q.lastPrice) {
+        if (q?.close && q.lastPrice && isExecutableQuoteSource(q.source)) {
           dayChangeBySymbol[sym] = dayChangePercent(q.close, q.lastPrice);
         }
       } catch {

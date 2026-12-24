@@ -12,7 +12,7 @@ export async function GET() {
     marketOpen: isMarketOpen(),
     requirements: [
       "Strategies must be Running on the Strategies page",
-      "Paper mode for automatic BUY orders (~₹1L each, max 5 positions)",
+      "Paper mode for automatic BUY orders (~₹1L each, max 10 positions)",
       "Exits via stop-loss / take-profit in Settings",
     ],
   });

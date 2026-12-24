@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sendOrderEmail } from "@/lib/email";
+import { verifyRequestUser } from "@/lib/api/verify-user";
 
 export async function POST(request: NextRequest) {
+  const auth = await verifyRequestUser(request);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
   try {
     const body = await request.json();
 

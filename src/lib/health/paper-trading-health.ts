@@ -5,6 +5,7 @@ import {
 } from "@/lib/portfolio/reconcile-paper-state";
 import { computeStrategyPerformance } from "@/lib/strategies/strategy-performance";
 import { normalizePaperTrades } from "@/lib/paper-trades/normalize";
+import { isNseEquityHolidayKey } from "@/lib/market-data/nse-holidays";
 
 export type HealthLevel = "ok" | "warning" | "critical";
 
@@ -68,6 +69,8 @@ export function isWeekdayIST(now = istNow()): boolean {
 
 export function isMarketHoursIST(now = istNow()): boolean {
   if (!isWeekdayIST(now)) return false;
+  const dateKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  if (isNseEquityHolidayKey(dateKey)) return false;
   const minutes = now.getHours() * 60 + now.getMinutes();
   return minutes >= 9 * 60 + 15 && minutes < 15 * 60 + 30;
 }

@@ -15,6 +15,10 @@ export interface ResolvedExecutionPrice {
   deviationPct?: number;
 }
 
+export function isExecutableQuoteSource(source: string | undefined): boolean {
+  return source === "dhan" || source === "zerodha";
+}
+
 export function executionPriceDeviationPct(
   hint: number,
   live: number
@@ -45,8 +49,12 @@ export async function resolvePaperExecutionPrice(
     options?.kite,
     options?.dhan
   );
+  const executable =
+    quote?.source === "dhan" || quote?.source === "zerodha";
   const livePrice =
-    quote?.lastPrice && quote.lastPrice > 0 ? quote.lastPrice : undefined;
+    executable && quote?.lastPrice && quote.lastPrice > 0
+      ? quote.lastPrice
+      : undefined;
 
   if (livePrice != null) {
     if (hintPrice != null && hintPrice > 0) {
@@ -69,11 +77,8 @@ export async function resolvePaperExecutionPrice(
     };
   }
 
-  if (options?.requireLive) return null;
-
-  if (hintPrice != null && hintPrice > 0) {
-    return { price: hintPrice, source: "hint", hintPrice };
-  }
-
+  // Delayed Yahoo prices and signal hints are not executable.
+  void hintPrice;
+  void options?.requireLive;
   return null;
 }

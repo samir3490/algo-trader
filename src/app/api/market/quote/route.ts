@@ -27,12 +27,15 @@ export async function GET(request: NextRequest) {
       ...quote,
       buyDepth: [],
       sellDepth: [],
-      lowerCircuit: 0,
-      upperCircuit: 0,
-      totalBuyQty: 0,
-      totalSellQty: 0,
+      lowerCircuit: null,
+      upperCircuit: null,
+      totalBuyQty: null,
+      totalSellQty: null,
       averagePrice: quote.lastPrice,
       hasDepth: false,
+      depthAvailable: false,
+      delayed: quote.source === "yahoo" || quote.delayed === true,
+      quoteTime: quote.quoteTime ?? null,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to fetch market quote";

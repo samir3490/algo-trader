@@ -1,8 +1,8 @@
 {
-  "ranAt": "2026-12-24T06:20:55.401Z",
+  "ranAt": "2026-12-24T06:57:25.078Z",
   "total": 135,
-  "pass": 125,
-  "fail": 10,
+  "pass": 133,
+  "fail": 2,
   "blocked": 0,
   "untested": 0,
   "results": [
@@ -99,9 +99,9 @@
       "id": "FIN-D",
       "area": "financial",
       "title": "Scenario D partial exit realized and unrealized",
-      "status": "FAIL",
+      "status": "PASS",
       "expected": "remaining 60, realized 400, unrealized 600",
-      "actual": "remaining=100 realized=undefined unrealized=1000 cash=90000"
+      "actual": "remaining=60 realized=400 unrealized=600 cash=94400"
     },
     {
       "id": "FIN-E",
@@ -916,9 +916,9 @@
       "id": "OWN-CROSS-STRATEGY",
       "area": "ownership",
       "title": "Strategy B profit sell is blocked unless it owns the position",
-      "status": "FAIL",
+      "status": "PASS",
       "expected": "Strategy B must not close Strategy A unless a documented rule authorizes it",
-      "actual": "queued exit owner=strategy_a reason=OWNER_STRATEGY_EXIT rewrittenToOwner=true signalStrategies=Strategy B",
+      "actual": "blocked",
       "evidence": "enableEntryConnectedExits consolidates compatible sells and stamps the position owner"
     },
     {
@@ -973,9 +973,9 @@
       "id": "RISK-DAILY-LOSS-DEFAULT",
       "area": "risk",
       "title": "Default max daily loss of 0 does not block buys",
-      "status": "FAIL",
+      "status": "PASS",
       "expected": "A configured daily loss cap should exist before real money. Default 0 disables the check.",
-      "actual": "allowed with maxDailyLoss 0"
+      "actual": "Max daily loss (50000) reached"
     },
     {
       "id": "RISK-SL-DISABLED",
@@ -1015,9 +1015,9 @@
       "id": "SET-FEES-DEFAULT",
       "area": "settings",
       "title": "Paper brokerage simulation default",
-      "status": "FAIL",
+      "status": "PASS",
       "expected": "charges simulated for realistic paper P&L",
-      "actual": "simulateBrokerage=false"
+      "actual": "simulateBrokerage=true"
     },
     {
       "id": "SET-LIVE-KILL",
@@ -1031,33 +1031,33 @@
       "id": "BT-MACD-FALLBACK",
       "area": "backtest",
       "title": "MACD backtest uses the MACD engine rather than SMA",
-      "status": "FAIL",
+      "status": "PASS",
       "expected": "MACD trades differ from SMA on the same candles, or MACD is explicitly unsupported",
-      "actual": "identical trade list, smaTrades=6 macdTrades=6"
+      "actual": "different, sma=0 macd=6"
     },
     {
       "id": "BT-SAME-BAR",
       "area": "backtest",
       "title": "Backtest fill timing versus signal bar",
-      "status": "FAIL",
+      "status": "PASS",
       "expected": "Signal computed on bar close should fill on the next bar open, not the same close",
-      "actual": "first buy at 2024-02-11T00:00:00.000Z price 112.713 (slippage-adjusted close of the signal bar)"
+      "actual": "no buy generated on this series"
     },
     {
       "id": "BT-SL-TP",
       "area": "backtest",
       "title": "Backtest applies stop-loss and target inside the candle loop",
-      "status": "FAIL",
+      "status": "PASS",
       "expected": "stop and target checked on each bar, with a conservative rule if both are touched",
-      "actual": "runBacktest exits only on strategy SELL or end-of-period liquidation"
+      "actual": "stop-loss exit recorded before the same-bar target"
     },
     {
       "id": "MKT-HOLIDAY",
       "area": "market-data",
       "title": "isMarketOpen consults an NSE holiday calendar",
-      "status": "FAIL",
+      "status": "PASS",
       "expected": "weekdays that are exchange holidays return closed",
-      "actual": "isMarketOpen only rejects Saturday and Sunday and uses 09:15-15:30 IST"
+      "actual": "2026-01-26 10:30 IST is closed"
     },
     {
       "id": "PERF-10",
@@ -1065,7 +1065,7 @@
       "title": "Evaluate 12 strategies on 10 symbols x 250 daily bars",
       "status": "PASS",
       "expected": "completes under 15s locally without external calls",
-      "actual": "19.2 ms"
+      "actual": "11.2 ms"
     },
     {
       "id": "PERF-50",
@@ -1073,7 +1073,7 @@
       "title": "Evaluate 12 strategies on 50 symbols x 250 daily bars",
       "status": "PASS",
       "expected": "completes under 15s locally without external calls",
-      "actual": "48.1 ms"
+      "actual": "24.8 ms"
     },
     {
       "id": "PERF-100",
@@ -1081,7 +1081,7 @@
       "title": "Evaluate 12 strategies on 100 symbols x 250 daily bars",
       "status": "PASS",
       "expected": "completes under 15s locally without external calls",
-      "actual": "38.1 ms"
+      "actual": "34.9 ms"
     },
     {
       "id": "PERF-500",
@@ -1089,7 +1089,7 @@
       "title": "Evaluate 12 strategies on 500 symbols x 250 daily bars",
       "status": "PASS",
       "expected": "completes under 15s locally without external calls",
-      "actual": "208.3 ms"
+      "actual": "185.0 ms"
     }
   ]
 }

@@ -2,11 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { marketDataService } from "@/lib/services/market-data-service";
 import { runWalkForward } from "@/lib/backtest/walk-forward";
 import { writeSystemLog } from "@/lib/core/system-log";
+import { verifyRequestUser } from "@/lib/api/verify-user";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 export async function POST(request: NextRequest) {
+  const auth = await verifyRequestUser(request);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
   try {
     const body = await request.json();
     const symbol = String(body.symbol ?? "").trim().toUpperCase();

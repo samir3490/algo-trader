@@ -69,7 +69,7 @@ import {
 } from "@/lib/paper-trades/normalize";
 import { fetchMarketQuote } from "@/lib/market-data/fetch-quote-client";
 import { formatBuyStrength, resolvePaperStartingBalance } from "@/lib/paper-trading/balance";
-import { refreshHoldingsLtpClient } from "@/lib/market-data/refresh-holdings-ltp";
+import { refreshHoldingsLtpClientDetailed } from "@/lib/market-data/refresh-holdings-ltp";
 import { computePnlBreakdown } from "@/lib/portfolio/compute-portfolio";
 import {
   attachFifoNetPnl,
@@ -156,6 +156,8 @@ interface StockQuote {
   upperCircuit: number;
   totalBuyQty: number;
   totalSellQty: number;
+  source?: string;
+  delayed?: boolean;
 }
 
 interface InstrumentResult {
@@ -422,7 +424,8 @@ export default function PaperTradingPage() {
 
     let cancelled = false;
     async function refreshLtps() {
-      const updated = await refreshHoldingsLtpClient(holdingsRef.current);
+      const refreshed = await refreshHoldingsLtpClientDetailed(holdingsRef.current);
+      const updated = refreshed.holdings;
       if (cancelled) return;
 
       const settings = settingsRef.current;
@@ -452,7 +455,13 @@ export default function PaperTradingPage() {
         (settings.maxHoldDays ?? 0) > 0 ||
         (settings.noProgressDays ?? 0) > 0
       ) {
-        const { state, exits } = applyPaperRiskExits(paperBase, settings);
+        const { state, exits } = applyPaperRiskExits(
+          paperBase,
+          settings,
+          new Date(),
+          undefined,
+          refreshed.executableKeys
+        );
         if (exits.length > 0) {
           const tradesBefore = tradesRef.current as PaperTrade[];
           positionsRef.current = state.positions ?? [];
@@ -634,6 +643,7 @@ export default function PaperTradingPage() {
       return lp > 0 ? lp : null;
     }
     if (quote && zerodhaConnected) {
+      if (quote.delayed || quote.source === "yahoo") return null;
       return quote.lastPrice;
     }
     const mp = parseFloat(manualPrice);
@@ -682,7 +692,7 @@ export default function PaperTradingPage() {
     appSettings?.paperDefaultProduct,
   ]);
 
-  function handlePlaceOrder() {
+  async function handlePlaceOrder() {
     setValidationError("");
     const qtyNum = orderQty;
     if (!symbol.trim()) {
@@ -704,7 +714,7 @@ export default function PaperTradingPage() {
         orderType === "LIMIT"
           ? "Please enter a valid limit price"
           : zerodhaConnected
-            ? "Unable to fetch market price. Try again or use LIMIT order."
+            ? "A live Dhan or Zerodha price is required. Delayed quotes cannot fill a market order."
             : "Please enter a price manually"
       );
       return;
@@ -812,7 +822,10 @@ export default function PaperTradingPage() {
     if (appSettings?.notifyOrders !== false && appSettings?.notifyEmailDigest === false) {
       fetch("/api/notify/order", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(user ? { Authorization: `Bearer ${await user.getIdToken()}` } : {}),
+        },
         body: JSON.stringify({
           mode: "PAPER",
           symbol: sym,
@@ -866,12 +879,20 @@ export default function PaperTradingPage() {
     setOrderPanelOpen(true);
   }
 
-  function handleSquareOff(holding: Holding) {
-    const price = holding.ltp;
-    if (!price || price <= 0) {
-      setValidationError("Unable to square off — invalid price");
+  async function handleSquareOff(holding: Holding) {
+    const liveQuote = await fetchMarketQuote(holding.symbol, holding.exchange);
+    if (
+      !liveQuote?.lastPrice ||
+      liveQuote.lastPrice <= 0 ||
+      liveQuote.delayed ||
+      liveQuote.source === "yahoo"
+    ) {
+      setValidationError(
+        "Unable to square off — a live Dhan or Zerodha price is required"
+      );
       return;
     }
+    const price = liveQuote.lastPrice;
 
     const sym = holding.symbol.toUpperCase().trim();
     const paperState = buildPaperBase(balance, holdings, trades as PaperTrade[]);

@@ -366,7 +366,7 @@ export async function sendDailyPnlEmail(report: DailyPnlEmailReport) {
             color: allTimeColor,
           },
           {
-            label: "Portfolio value",
+            label: "Account value at cost",
             value: `₹${report.portfolioValue.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`,
           },
           {

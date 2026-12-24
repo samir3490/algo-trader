@@ -2,12 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { marketDataService } from "@/lib/services/market-data-service";
 import { compareToBenchmark } from "@/lib/analytics/benchmark";
 import { writeSystemLog } from "@/lib/core/system-log";
+import { verifyRequestUser } from "@/lib/api/verify-user";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /** Compare paper return % vs Nifty 50 buy-and-hold over the same dates. */
 export async function POST(request: NextRequest) {
+  const auth = await verifyRequestUser(request);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
   try {
     const body = await request.json();
     const paperReturnPct = Number(body.paperReturnPct ?? 0);

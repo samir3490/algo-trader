@@ -32,6 +32,39 @@ describe("executePortfolioDecision BUY", () => {
       signalReason: "RSI oversold",
     });
 
+    // A different strategy must not increase another strategy's lot.
+    assert.equal(result.executed, false);
+    const open = (result.state.positions ?? []).filter(
+      (p) => p.state === "OPEN" || p.state === "PARTIAL_EXIT"
+    );
+    assert.equal(open.length, 1);
+    assert.equal(open[0].quantity, 10);
+    assert.equal(result.state.balance, 1_000_000);
+  });
+
+  it("lets the owning strategy add to its own lot", () => {
+    const pos = createOpenPosition({
+      symbol: "HDFCLIFE",
+      exchange: "NSE",
+      quantity: 10,
+      entryPrice: 700,
+      ltp: 700,
+      ownerStrategyId: "macd-1",
+      ownerStrategyName: "MACD",
+    });
+    const state = addPositionToState(emptyState(), pos);
+
+    const result = executePortfolioDecision(state, {
+      action: "BUY",
+      symbol: "HDFCLIFE",
+      exchange: "NSE",
+      ownerStrategyId: "macd-1",
+      ownerStrategyName: "MACD",
+      price: 760,
+      quantity: 11,
+      signalReason: "MACD add",
+    });
+
     assert.equal(result.executed, true);
     const open = (result.state.positions ?? []).filter(
       (p) => p.state === "OPEN" || p.state === "PARTIAL_EXIT"

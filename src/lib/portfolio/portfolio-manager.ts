@@ -147,6 +147,7 @@ export function sellOnlyOpinions(opinions: StrategyOpinion[]): StrategyOpinion[]
 function consolidateSellOpinions(opinions: StrategyOpinion[]): StrategyOpinion[] {
   const sellCounts = new Map<string, number>();
   const sellStrategyNames = new Map<string, string[]>();
+  const sellStrategyIds = new Map<string, string[]>();
   const confidenceSums = new Map<string, number>();
   const bestSell = new Map<string, StrategyOpinion>();
 
@@ -158,6 +159,9 @@ function consolidateSellOpinions(opinions: StrategyOpinion[]): StrategyOpinion[]
     const names = sellStrategyNames.get(key) ?? [];
     if (!names.includes(op.strategyName)) names.push(op.strategyName);
     sellStrategyNames.set(key, names);
+    const ids = sellStrategyIds.get(key) ?? [];
+    if (!ids.includes(op.strategyId)) ids.push(op.strategyId);
+    sellStrategyIds.set(key, ids);
     const existing = bestSell.get(key);
     if (!existing || op.confidence > existing.confidence) {
       bestSell.set(key, op);
@@ -171,6 +175,7 @@ function consolidateSellOpinions(opinions: StrategyOpinion[]): StrategyOpinion[]
       ...op,
       sellSignalCount: sellCounts.get(key) ?? 1,
       signalStrategyNames: sellStrategyNames.get(key) ?? [op.strategyName],
+      signalStrategyIds: sellStrategyIds.get(key) ?? [op.strategyId],
       confidenceSum,
       scanConfidence: confidenceSum,
     };
@@ -235,6 +240,11 @@ function tryApproveSellDecision(
     if (!Number.isNaN(ms) && ms > anchorMs) anchorMs = ms;
   }
   if (anchorMs > 0 && now - anchorMs < minHold * 60 * 1000) return null;
+
+  const signalIds = [op.strategyId, ...(op.signalStrategyIds ?? [])];
+  if (!signalIds.includes(position.ownerStrategyId)) {
+    return null;
+  }
 
   const exitCheck = canStrategyExitPosition(
     ctx.state,

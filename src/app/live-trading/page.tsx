@@ -1949,7 +1949,7 @@ function LiveTradingContent() {
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div><span className="text-text-tertiary">Volume</span><p className="text-text-secondary">{(quote.volume || 0).toLocaleString("en-IN")}</p></div>
-                      <div><span className="text-text-tertiary">Circuit</span><p className="text-text-secondary">{formatCurrency(quote.lowerCircuit)} - {formatCurrency(quote.upperCircuit)}</p></div>
+                      <div><span className="text-text-tertiary">Circuit</span><p className="text-text-secondary">{quote.lowerCircuit > 0 && quote.upperCircuit > 0 ? `${formatCurrency(quote.lowerCircuit)} - ${formatCurrency(quote.upperCircuit)}` : "Unavailable"}</p></div>
                     </div>
 
                     {(quote.buyDepth.length > 0 || quote.sellDepth.length > 0) && (

@@ -133,10 +133,12 @@ import {
 } from "@/lib/email/notify-policy";
 import type { DhanCredentials } from "@/lib/brokers/dhan/client";
 import { loadDhanQuoteCreds } from "@/lib/market-data/dhan-quote-creds";
+import { loadServerQuoteCreds } from "@/lib/market-data/server-quote-creds";
 import { prefetchDhanQuotes } from "@/lib/market-data/dhan-quotes";
-import { resolveLiveQuote } from "@/lib/market-data/resolve-live-quote";
+import { resolveLiveQuote, type KiteCreds } from "@/lib/market-data/resolve-live-quote";
 import {
   resolvePaperExecutionPrice,
+  isExecutableQuoteSource,
   MAX_EXECUTION_HINT_DEVIATION_PCT,
 } from "@/lib/market-data/resolve-execution-price";
 import {
@@ -199,13 +201,16 @@ function pruneDedupeKeys(keys: string[]): string[] {
 
 async function refreshPaperHoldingsLtp(
   holdings: PaperTradingState["holdings"],
-  dhan?: DhanCredentials | null
+  dhan?: DhanCredentials | null,
+  kite?: KiteCreds | null
 ): Promise<{
   holdings: NonNullable<PaperTradingState["holdings"]>;
   /** Max of LTP and session day-high — used to ratchet peakPrice. */
   peakHintByKey: Record<string, number>;
+  executableSymbols: Set<string>;
 }> {
-  if (!holdings?.length) return { holdings: [], peakHintByKey: {} };
+  const executableSymbols = new Set<string>();
+  if (!holdings?.length) return { holdings: [], peakHintByKey: {}, executableSymbols };
   await prefetchDhanQuotes(
     dhan,
     holdings.map((h) => ({ symbol: h.symbol, exchange: h.exchange || "NSE" }))
@@ -216,18 +221,21 @@ async function refreshPaperHoldingsLtp(
     let ltp = h.ltp > 0 ? h.ltp : h.avgPrice;
     let peakHint = ltp;
     try {
-      const q = await resolveLiveQuote(h.symbol, h.exchange || "NSE", null, dhan);
-      if (q?.lastPrice && q.lastPrice > 0) ltp = q.lastPrice;
-      const dayHigh = q?.high && q.high > 0 ? q.high : 0;
-      peakHint = Math.max(ltp, dayHigh);
+      const q = await resolveLiveQuote(h.symbol, h.exchange || "NSE", kite, dhan);
+      if (q?.lastPrice && q.lastPrice > 0 && isExecutableQuoteSource(q.source)) {
+        ltp = q.lastPrice;
+        executableSymbols.add(h.symbol.trim().toUpperCase());
+        const dayHigh = q.high > 0 ? q.high : 0;
+        peakHint = Math.max(ltp, dayHigh);
+      }
     } catch {
-      /* keep last ltp */
+      /* keep last ltp; do not treat a delayed quote as an executable mark */
     }
     const key = `${h.symbol.trim().toUpperCase()}:${(h.exchange || "NSE").trim().toUpperCase()}`;
     peakHintByKey[key] = peakHint;
     updated.push({ ...h, ltp });
   }
-  return { holdings: updated, peakHintByKey };
+  return { holdings: updated, peakHintByKey, executableSymbols };
 }
 
 import { sanitizePaperTradingPayload } from "@/lib/paper-trading/firestore-sanitize";
@@ -594,7 +602,9 @@ export async function runStrategiesForUser(
   options?: { invokedBy?: "cron" | "manual" }
 ): Promise<UserRunResult> {
   const db = getAdminFirestore();
-  const dhanQuotes = await loadDhanQuoteCreds(userId);
+  const quoteCreds = await loadServerQuoteCreds(userId);
+  const dhanQuotes = quoteCreds.dhan;
+  const kiteQuotes = quoteCreds.kite;
 
   const strategiesSnap = await db.doc(`users/${userId}/data/strategies`).get();
   if (!strategiesSnap.exists) {
@@ -826,8 +836,14 @@ export async function runStrategiesForUser(
   );
   const booksRepaired = booksBefore !== paperHoldingsSignature(paperState);
   let peaksRatcheted = false;
+  let refreshedExecutableSymbols = new Set<string>();
   if (paperState.holdings?.length) {
-    const refreshed = await refreshPaperHoldingsLtp(paperState.holdings, dhanQuotes);
+    const refreshed = await refreshPaperHoldingsLtp(
+      paperState.holdings,
+      dhanQuotes,
+      kiteQuotes
+    );
+    refreshedExecutableSymbols = refreshed.executableSymbols;
     paperState = {
       ...paperState,
       holdings: refreshed.holdings,
@@ -993,7 +1009,8 @@ export async function runStrategiesForUser(
     paperState,
     cronSettings,
     new Date(),
-    marketBySymbol
+    marketBySymbol,
+    paperState.holdings?.length ? refreshedExecutableSymbols : undefined
   );
   if (riskResult.exits.length > 0) {
     const beforeIds = new Set(tradesBeforeRisk.map((t) => t.id));
@@ -1369,7 +1386,7 @@ export async function runStrategiesForUser(
       baseDecision.symbol,
       exchange,
       price,
-      { requireLive: false, dhan: dhanQuotes }
+      { requireLive: true, dhan: dhanQuotes, kite: kiteQuotes }
     );
     if (!resolvedPrice || resolvedPrice.price <= 0) {
       bumpReason(diagnostics.skipReasons, "Could not resolve market price");
@@ -1893,7 +1910,7 @@ export async function runStrategiesForUser(
         baseDecision.symbol,
         exchange,
         price,
-        { requireLive: true, dhan: dhanQuotes }
+        { requireLive: true, dhan: dhanQuotes, kite: kiteQuotes }
       );
       if (!resolvedPrice) {
         bumpReason(diagnostics.skipReasons, "Could not resolve live market price");

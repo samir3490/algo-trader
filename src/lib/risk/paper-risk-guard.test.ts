@@ -12,7 +12,7 @@ import {
 } from "./paper-risk-guard";
 import { DEFAULT_SETTINGS } from "@/lib/firebase";
 
-const baseSettings = { ...DEFAULT_SETTINGS };
+const baseSettings = { ...DEFAULT_SETTINGS, stopLossPercent: 2 };
 
 describe("holdingPnlPercent", () => {
   it("computes gain and loss", () => {
@@ -267,6 +267,23 @@ describe("applyPaperRiskExits", () => {
     assert.equal(state.trades?.length, 1);
     assert.equal(state.trades?.[0].side, "SELL");
     assert.equal(state.trades?.[0].strategyName, "Risk guard");
+  });
+
+  it("does not exit when the fresh executable price set is empty", () => {
+    const { exits } = applyPaperRiskExits(
+      {
+        balance: 500_000,
+        holdings: [
+          { symbol: "HAL", exchange: "NSE", qty: 10, avgPrice: 100, ltp: 90 },
+        ],
+        trades: [],
+      },
+      baseSettings,
+      new Date(),
+      undefined,
+      new Set()
+    );
+    assert.equal(exits.length, 0);
   });
 });
 

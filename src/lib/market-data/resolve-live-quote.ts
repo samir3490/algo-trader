@@ -86,6 +86,8 @@ async function fetchZerodhaQuote(
       change,
       changePercent,
       source: "zerodha",
+      delayed: false,
+      quoteTime: new Date().toISOString(),
       priceNote: "Live price via Zerodha",
     };
   } catch {
@@ -127,6 +129,8 @@ export async function resolveLiveQuote(
           change,
           changePercent: dhanQuote.changePercent,
           source: "dhan",
+          delayed: false,
+          quoteTime: new Date().toISOString(),
           priceNote: "Live price via Dhan",
         };
       }

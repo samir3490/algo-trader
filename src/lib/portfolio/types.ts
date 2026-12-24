@@ -66,6 +66,8 @@ export interface StrategyOpinion {
   /** Strategies that signaled SELL on this symbol in the same scan. */
   sellSignalCount?: number;
   signalStrategyNames?: string[];
+  /** Strategy ids that contributed a SELL on this symbol. */
+  signalStrategyIds?: string[];
   /** Sum of confidence from all strategies signaling BUY/SELL on this symbol. */
   confidenceSum?: number;
   /** Sector index change % (same-day) when sector bias is applied. */

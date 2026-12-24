@@ -18,6 +18,8 @@ export interface ClientQuote {
   source?: string;
   priceNote?: string;
   hasDepth?: boolean;
+  delayed?: boolean;
+  quoteTime?: string | null;
 }
 
 /**
