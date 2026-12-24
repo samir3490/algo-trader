@@ -25,7 +25,7 @@ const modeChrome: Record<
     eyebrow: "text-mode-live",
     title: "text-mode-live-fg",
     subtitle: "text-mode-live-fg/75",
-    defaultEyebrow: "Real money · Zerodha",
+    defaultEyebrow: "Real money · live broker",
   },
   neutral: {
     wrap: "",

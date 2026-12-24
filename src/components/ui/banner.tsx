@@ -7,9 +7,9 @@ import { cn } from "@/lib/utils";
 export type BannerTone = "info" | "success" | "warning" | "danger" | "paper" | "live" | "neutral";
 
 const toneStyles: Record<BannerTone, string> = {
-  info: "border-info/30 bg-sky-50 text-sky-950",
+  info: "border-info/30 bg-accent-muted text-text-primary",
   success: "border-profit/30 bg-profit-muted text-profit",
-  warning: "border-warning/40 bg-amber-50 text-amber-950",
+  warning: "border-warning/40 bg-bg-tertiary text-warning",
   danger: "border-loss/40 bg-loss-muted text-loss",
   paper: "border-mode-paper-border bg-mode-paper-muted text-mode-paper-fg",
   live: "border-mode-live-border bg-mode-live-muted text-mode-live-fg",

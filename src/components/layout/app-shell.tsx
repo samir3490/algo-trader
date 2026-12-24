@@ -8,27 +8,30 @@ import MainContent from "@/components/layout/main-content";
 import MobileBottomNav from "@/components/layout/mobile-bottom-nav";
 import StrategyRunner from "@/components/strategy-runner";
 import { ToastProvider } from "@/components/ui/toast";
+import { ThemeProvider } from "@/components/layout/theme-provider";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isLoginPage = pathname === "/login";
 
   return (
-    <AuthProvider>
-      <ToastProvider>
-        <AuthGuard>
-          {isLoginPage ? (
-            children
-          ) : (
-            <>
-              <StrategyRunner />
-              <Sidebar />
-              <MainContent>{children}</MainContent>
-              <MobileBottomNav />
-            </>
-          )}
-        </AuthGuard>
-      </ToastProvider>
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <ToastProvider>
+          <AuthGuard>
+            {isLoginPage ? (
+              children
+            ) : (
+              <>
+                <StrategyRunner />
+                <Sidebar />
+                <MainContent>{children}</MainContent>
+                <MobileBottomNav />
+              </>
+            )}
+          </AuthGuard>
+        </ToastProvider>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }

@@ -26,19 +26,19 @@ export default function BrandLogo({
     <div className={cn("flex items-center gap-3 min-w-0", className)}>
       <div
         className={cn(
-          "shrink-0 flex items-center justify-center overflow-hidden bg-bg-secondary",
+          "logo-plate shrink-0 flex items-center justify-center overflow-hidden",
           variant === "login"
-            ? "rounded-xl shadow-md ring-1 ring-border px-3 py-2"
-            : "rounded-lg ring-1 ring-border px-2 py-1.5"
+            ? "rounded-md ring-1 ring-border px-2 py-1.5"
+            : "rounded-md ring-1 ring-border px-1.5 py-1"
         )}
       >
         <Image
           src="/brand/agrasen-logo.svg"
           alt="Agrasen Technologies"
-          width={variant === "compact" ? 120 : 140}
+          width={variant === "compact" ? 108 : 132}
           height={logoHeight}
-          className="h-auto w-auto max-h-[var(--logo-h)] object-contain"
-          style={{ "--logo-h": `${logoHeight}px` } as React.CSSProperties}
+          className="object-contain"
+          style={{ height: logoHeight, width: "auto" }}
           priority={variant === "login"}
         />
       </div>

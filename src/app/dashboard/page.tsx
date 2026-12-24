@@ -299,27 +299,27 @@ export default function DashboardPage() {
 
       <OnboardingChecklist />
 
-      <section className="rounded-xl border-2 border-sky-300 bg-sky-50/70 p-4 sm:p-5 space-y-3">
+      <section className="rounded-lg border border-mode-paper-border bg-mode-paper-muted p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-sky-700">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-mode-paper">
               Simulated
             </p>
-            <h2 className="text-base font-bold text-sky-950">Paper trading</h2>
+            <h2 className="text-base font-semibold text-mode-paper-fg">Paper trading</h2>
           </div>
           <Link
             href="/paper-trading"
-            className="rounded-md bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-700"
+            className="rounded-md bg-mode-paper px-2.5 py-1 text-xs font-semibold text-white hover:bg-mode-paper-hover"
           >
             Open paper →
           </Link>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="rounded-lg border border-sky-200 bg-white/80 p-4">
+          <div className="rounded-md border border-border bg-bg-secondary p-4">
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm text-text-secondary">Cash available</span>
-              <div className="rounded-lg bg-sky-100 p-1.5">
-                <IndianRupee className="h-4 w-4 text-sky-700" />
+              <div className="rounded-md bg-mode-paper-soft p-1.5">
+                <IndianRupee className="h-4 w-4 text-mode-paper" />
               </div>
             </div>
             <p className="text-xl font-bold text-text-primary tabular-nums break-words">
@@ -328,11 +328,11 @@ export default function DashboardPage() {
             <p className="text-xs text-text-tertiary mt-1">Simulated · available to buy</p>
           </div>
 
-          <div className="rounded-lg border border-sky-200 bg-white/80 p-4">
+          <div className="rounded-md border border-border bg-bg-secondary p-4">
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm text-text-secondary">Margin used</span>
-              <div className="rounded-lg bg-sky-100 p-1.5">
-                <Wallet className="h-4 w-4 text-sky-700" />
+              <div className="rounded-md bg-mode-paper-soft p-1.5">
+                <Wallet className="h-4 w-4 text-mode-paper" />
               </div>
             </div>
             <p className="text-xl font-bold text-text-primary tabular-nums break-words">
@@ -349,10 +349,10 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <div className="rounded-lg border border-sky-200 bg-white/80 p-4">
+          <div className="rounded-md border border-border bg-bg-secondary p-4">
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm text-text-secondary">Realized P&amp;L</span>
-              <div className="rounded-lg bg-sky-100 p-1.5">
+              <div className="rounded-md bg-mode-paper-soft p-1.5">
                 {realizedPnl >= 0 ? (
                   <TrendingUp className="h-4 w-4 text-profit" />
                 ) : (
@@ -491,13 +491,13 @@ export default function DashboardPage() {
                   dataKey="date"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: "#595959", fontSize: 11 }}
+                  tick={{ fill: "var(--chart-tick)", fontSize: 11 }}
                   interval="preserveStartEnd"
                 />
                 <YAxis
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: "#595959", fontSize: 11 }}
+                  tick={{ fill: "var(--chart-tick)", fontSize: 11 }}
                   tickFormatter={(v: number) => `₹${(v / 100000).toFixed(1)}L`}
                   domain={[chartMin, chartMax]}
                   width={60}

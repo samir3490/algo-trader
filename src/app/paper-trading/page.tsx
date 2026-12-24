@@ -1200,12 +1200,15 @@ export default function PaperTradingPage() {
       <div className="mb-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
           <div>
-            <h1 className="text-2xl md:text-3xl font-bold text-text-primary">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-mode-paper">
+              Simulated · paper book
+            </p>
+            <h1 className="text-2xl font-semibold tracking-tight text-text-primary">
               Paper Trading
             </h1>
-            <p className="text-text-secondary mt-1 text-sm md:text-base">
+            <p className="text-text-secondary mt-1 text-sm">
               Practice trading with virtual money
-              {zerodhaConnected ? " using real market data" : " — connect Zerodha for live prices"}
+              {zerodhaConnected ? " using broker quotes" : " — connect Zerodha for broker quotes"}
             </p>
           </div>
           <div className="flex items-center gap-3 self-start sm:self-auto">
@@ -1213,14 +1216,14 @@ export default function PaperTradingPage() {
               <div className={cn(
                 "flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium border",
                 zerodhaConnected
-                  ? "bg-emerald-50 border-emerald-300 text-emerald-900"
-                  : "bg-amber-50 border-amber-300 text-amber-950"
+                  ? "bg-mode-paper-muted border-mode-paper-border text-mode-paper-fg"
+                  : "bg-bg-tertiary border-border text-warning"
               )}>
                 <span className={cn(
                   "w-2 h-2 rounded-full",
-                  zerodhaConnected ? "bg-emerald-600" : "bg-amber-500"
+                  zerodhaConnected ? "bg-mode-paper" : "bg-warning"
                 )} />
-                {zerodhaConnected ? "Live Prices" : "Manual Prices"}
+                {zerodhaConnected ? "Broker quotes" : "Manual prices"}
               </div>
             )}
             <PaperExportMenu settings={appSettings} />

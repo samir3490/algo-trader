@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { Loader2 } from "lucide-react";
 import BrandLogo from "@/components/brand/brand-logo";
+import ThemeSelect from "@/components/layout/theme-select";
 
 export default function LoginPage() {
   const { user, loading, signInWithGoogle } = useAuth();
@@ -18,48 +19,37 @@ export default function LoginPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-bg-primary flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-accent" />
+      <div className="flex min-h-screen items-center justify-center bg-bg-primary">
+        <Loader2 className="h-6 w-6 animate-spin text-accent" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-bg-primary flex items-center justify-center p-4">
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute -top-24 -right-24 h-72 w-72 rounded-full bg-accent/10 blur-3xl" />
-        <div className="absolute -bottom-32 -left-24 h-80 w-80 rounded-full bg-accent/5 blur-3xl" />
+    <div className="flex min-h-screen flex-col bg-bg-primary">
+      <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <BrandLogo variant="compact" showProduct />
+        <div className="self-start sm:self-auto">
+          <ThemeSelect compact />
+        </div>
       </div>
 
-      <div className="w-full max-w-md relative">
-        <div className="text-center mb-8 flex flex-col items-center gap-4">
-          <BrandLogo variant="login" showProduct={false} className="justify-center" />
-          <div>
-            <h1 className="text-3xl font-bold text-text-primary mb-1">AlgoTrader</h1>
-            <p className="text-sm uppercase tracking-[0.25em] text-text-tertiary">
-              Indian market algo trading
-            </p>
-            <p className="text-xs text-text-secondary mt-2">
-              Powered by Agrasen Technologies
-            </p>
-          </div>
-        </div>
-
-        <div className="card glow-accent">
-          <h2 className="text-xl font-semibold text-text-primary text-center mb-2">
-            Welcome back
-          </h2>
-          <p className="text-text-secondary text-center text-sm mb-8">
-            Sign in to access your trading dashboard
+      <div className="flex flex-1 items-center justify-center px-4 pb-10">
+        <div className="w-full max-w-md rounded-lg border border-border bg-bg-secondary p-6 sm:p-8">
+          <p className="type-label">Secure sign-in</p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-text-primary">
+            AlgoTrader
+          </h1>
+          <p className="mt-1 text-sm text-text-secondary">
+            Paper trading, strategy research, and broker execution for NSE and BSE.
           </p>
 
           <button
+            type="button"
             onClick={signInWithGoogle}
-            className="w-full flex items-center justify-center gap-3 px-4 py-3 rounded-lg
-                       bg-bg-secondary hover:bg-bg-hover text-text-primary font-medium text-sm
-                       transition-all duration-200 shadow-md cursor-pointer ring-1 ring-border"
+            className="mt-6 flex min-h-12 w-full items-center justify-center gap-3 rounded-md border border-border bg-bg-tertiary px-4 text-sm font-medium text-text-primary hover:bg-bg-hover"
           >
-            <svg className="w-5 h-5" viewBox="0 0 24 24">
+            <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
               <path
                 d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"
                 fill="#4285F4"
@@ -80,28 +70,16 @@ export default function LoginPage() {
             Sign in with Google
           </button>
 
-          <div className="mt-6 pt-6 border-t border-border">
-            <div className="grid grid-cols-3 gap-4 text-center">
-              <div>
-                <p className="text-lg font-bold text-accent">430+</p>
-                <p className="text-xs text-text-tertiary">NSE Stocks</p>
-              </div>
-              <div>
-                <p className="text-lg font-bold text-accent">5</p>
-                <p className="text-xs text-text-tertiary">Strategies</p>
-              </div>
-              <div>
-                <p className="text-lg font-bold text-accent">Live</p>
-                <p className="text-xs text-text-tertiary">Zerodha</p>
-              </div>
-            </div>
-          </div>
+          <p className="mt-6 text-xs leading-relaxed text-text-tertiary">
+            Access stays behind your Google account. Live orders are placed only
+            after you connect a broker and turn live trading on.
+          </p>
         </div>
-
-        <p className="text-center text-[10px] uppercase tracking-[0.2em] text-text-tertiary mt-6">
-          Agrasen Technologies &middot; IT consulting services
-        </p>
       </div>
+
+      <p className="pb-6 text-center text-[11px] text-text-tertiary">
+        AlgoTrader by Agrasen Technologies
+      </p>
     </div>
   );
 }

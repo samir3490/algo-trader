@@ -1445,29 +1445,29 @@ function LiveTradingContent() {
   return (
     <div className="min-h-screen bg-bg-primary text-text-primary">
       {/* Page header — mirrors Paper Trading layout (green = live) */}
-      <div className="border-b border-emerald-200/80 bg-emerald-50/60 px-3 sm:px-6 py-4 sm:py-5">
+      <div className="border-b border-mode-live-border bg-mode-live-muted px-3 sm:px-6 py-4 sm:py-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-800">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-mode-live">
               Real money · {brokerLabel}
             </p>
-            <h1 className="text-2xl md:text-3xl font-bold text-emerald-950">
+            <h1 className="text-2xl font-semibold tracking-tight text-mode-live-fg">
               Live Trading
             </h1>
-            <p className="text-sm text-emerald-900/80 mt-1">
+            <p className="text-sm text-text-secondary mt-1">
               Place real orders and monitor positions — separate capital from paper
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/settings?tab=live-rules"
-              className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-100"
+              className="rounded-md border border-border bg-bg-secondary px-3 py-1.5 text-xs font-semibold text-text-primary hover:bg-bg-hover"
             >
               Live Rules
             </Link>
             <Link
               href="/settings?tab=live"
-              className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-100"
+              className="rounded-md border border-border bg-bg-secondary px-3 py-1.5 text-xs font-semibold text-text-primary hover:bg-bg-hover"
             >
               Live Settings
             </Link>
