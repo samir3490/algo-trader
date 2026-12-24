@@ -3,7 +3,7 @@ import {
   evaluateLiveBuyLimits,
   type LiveCapitalSettings,
 } from "@/lib/live-trading/capital-limits";
-import { algoCapitalBook } from "@/lib/live-trading/live-book";
+import { algoCapitalBook, loadLiveBookForBroker } from "@/lib/live-trading/live-book";
 import { loadUserSettingsAdmin, listStrategyUserIds } from "@/lib/compliance/admin-data";
 
 async function loadLiveSettings(db: Firestore): Promise<LiveCapitalSettings> {
@@ -47,7 +47,15 @@ export async function assertLiveBuyWithinLimits(input: {
   if (input.side !== "BUY") return { ok: true };
 
   const settings = await loadLiveSettings(input.db);
-  const deployed = await loadAlgoDeployed(input.db, input.appUserId);
+  const userId =
+    input.appUserId ||
+    (await listStrategyUserIds(input.db))[0];
+  const zerodhaBook = userId
+    ? await loadLiveBookForBroker(input.db, userId, "zerodha")
+    : null;
+  const deployed = zerodhaBook?.ok
+    ? zerodhaBook.deployed
+    : await loadAlgoDeployed(input.db, input.appUserId);
   const book = algoCapitalBook(deployed);
 
   const result = evaluateLiveBuyLimits({

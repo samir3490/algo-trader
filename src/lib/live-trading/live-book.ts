@@ -17,6 +17,13 @@ import {
   dhanGetPositions,
 } from "@/lib/brokers/dhan/client";
 import type { BrokerId } from "@/lib/brokers/types";
+import { holdingSellableQty } from "@/lib/live-trading/broker-lots";
+import {
+  loadLiveOrdersAdmin,
+  measureBrokerAlgoExposure,
+  persistBrokerAlgoExposure,
+  reconstructAlgoLots,
+} from "@/lib/live-trading/broker-algo-book";
 
 export interface LiveBook {
   ok: boolean;
@@ -65,6 +72,47 @@ function readAlgoQuota(data: Record<string, unknown> | undefined): {
   };
 }
 
+async function syncBrokerAlgoBook(
+  db: Firestore,
+  appUserId: string,
+  broker: BrokerId,
+  positions: LivePositionLike[],
+  holdings: LiveHoldingLike[],
+  fallback: ReturnType<typeof readAlgoQuota>
+): Promise<ReturnType<typeof readAlgoQuota>> {
+  try {
+    const orders = await loadLiveOrdersAdmin(db, appUserId);
+    const exposure = measureBrokerAlgoExposure(
+      reconstructAlgoLots(orders, broker),
+      positions,
+      holdings
+    );
+    await persistBrokerAlgoExposure(db, appUserId, broker, exposure);
+    return {
+      ...fallback,
+      openSymbols: exposure.openSymbols,
+      deployed: exposure.deployed,
+    };
+  } catch {
+    const snap = await db.doc(`users/${appUserId}/data/liveTrading`).get();
+    const data = (snap.exists ? snap.data() : {}) as Record<string, unknown>;
+    const suffix = broker === "dhan" ? "Dhan" : "Zerodha";
+    const symbols = data[`algoOpenSymbols${suffix}`];
+    const deployed = data[`algoDeployedCapital${suffix}`];
+    if (!Array.isArray(symbols) && deployed == null) return fallback;
+    const openSymbols = new Set(
+      (Array.isArray(symbols) ? symbols : [])
+        .map((symbol) => String(symbol).toUpperCase())
+        .filter(Boolean)
+    );
+    return {
+      ...fallback,
+      openSymbols,
+      deployed: Math.max(0, Number(deployed ?? 0) || 0),
+    };
+  }
+}
+
 async function loadZerodhaLiveBook(
   db: Firestore,
   appUserId: string
@@ -99,6 +147,7 @@ async function loadZerodhaLiveBook(
       const qty = Number(p.quantity ?? 0);
       if (qty <= 0) continue;
       positions.push({
+        symbol: String(p.tradingsymbol || p.symbol || "").toUpperCase(),
         qty,
         avgPrice: Number(p.average_price ?? p.avg_price ?? 0),
       });
@@ -111,16 +160,14 @@ async function loadZerodhaLiveBook(
     const list = await kite.getHoldings();
     const rows = Array.isArray(list) ? list : [];
     for (const h of rows) {
-      const qty = Number(
-        (h as { quantity?: number }).quantity ??
-          (h as { qty?: number }).qty ??
-          0
-      );
+      const row = h as Record<string, unknown>;
+      const qty = holdingSellableQty(row);
       if (qty <= 0) continue;
       holdings.push({
+        symbol: String(row.tradingsymbol || row.symbol || "").toUpperCase(),
         qty,
         quantity: qty,
-        avgPrice: Number((h as { average_price?: number }).average_price ?? 0),
+        avgPrice: Number(row.average_price ?? 0),
       });
     }
   } catch {
@@ -128,8 +175,15 @@ async function loadZerodhaLiveBook(
   }
 
   const quotaSnap = await db.doc(`users/${appUserId}/data/liveTrading`).get();
-  const quota = readAlgoQuota(
-    quotaSnap.exists ? (quotaSnap.data() as Record<string, unknown>) : undefined
+  const quota = await syncBrokerAlgoBook(
+    db,
+    appUserId,
+    "zerodha",
+    positions,
+    holdings,
+    readAlgoQuota(
+      quotaSnap.exists ? (quotaSnap.data() as Record<string, unknown>) : undefined
+    )
   );
 
   return {
@@ -176,7 +230,7 @@ async function loadDhanLiveBook(
   try {
     for (const p of await dhanGetPositions(token)) {
       if (p.qty <= 0) continue;
-      positions.push({ qty: p.qty, avgPrice: p.avgPrice });
+      positions.push({ symbol: p.symbol, qty: p.qty, avgPrice: p.avgPrice });
     }
   } catch (e) {
     bookReadError =
@@ -187,6 +241,7 @@ async function loadDhanLiveBook(
     for (const h of await dhanGetHoldings(token)) {
       if (h.qty <= 0) continue;
       holdings.push({
+        symbol: h.symbol,
         qty: h.qty,
         quantity: h.qty,
         avgPrice: h.avgPrice,
@@ -214,8 +269,15 @@ async function loadDhanLiveBook(
   }
 
   const quotaSnap = await db.doc(`users/${appUserId}/data/liveTrading`).get();
-  const quota = readAlgoQuota(
-    quotaSnap.exists ? (quotaSnap.data() as Record<string, unknown>) : undefined
+  const quota = await syncBrokerAlgoBook(
+    db,
+    appUserId,
+    "dhan",
+    positions,
+    holdings,
+    readAlgoQuota(
+      quotaSnap.exists ? (quotaSnap.data() as Record<string, unknown>) : undefined
+    )
   );
 
   return {
@@ -305,6 +367,7 @@ export async function recordLiveAlgoFill(
     qty: number;
     price: number;
     kiteUserId?: string;
+    broker?: BrokerId;
   }
 ): Promise<void> {
   const dateIST = todayDateKeyIST();
@@ -318,12 +381,31 @@ export async function recordLiveAlgoFill(
   const sym = fill.symbol.toUpperCase();
   let deployed = quota.deployed;
 
+  const broker = fill.broker === "dhan" ? "dhan" : "zerodha";
+  const suffix = broker === "dhan" ? "Dhan" : "Zerodha";
+  const brokerSymbols = new Set<string>(
+    (Array.isArray(prev[`algoOpenSymbols${suffix}`])
+      ? (prev[`algoOpenSymbols${suffix}`] as unknown[])
+      : [...quota.openSymbols]
+    )
+      .map((symbol) => String(symbol).toUpperCase())
+      .filter(Boolean)
+  );
+  let brokerDeployed = Math.max(
+    0,
+    Number(prev[`algoDeployedCapital${suffix}`] ?? quota.deployed) || 0
+  );
+
   if (fill.side === "BUY") {
     openSymbols.add(sym);
     deployed += notional;
+    brokerSymbols.add(sym);
+    brokerDeployed += notional;
   } else {
     openSymbols.delete(sym);
     deployed = Math.max(0, deployed - notional);
+    brokerSymbols.delete(sym);
+    brokerDeployed = Math.max(0, brokerDeployed - notional);
   }
 
   await ref.set(
@@ -350,6 +432,9 @@ export async function recordLiveAlgoFill(
       algoOpenSymbols: [...openSymbols],
       algoOpenCount: openSymbols.size,
       algoDeployedCapital: Math.round(deployed * 100) / 100,
+      [`algoOpenSymbols${suffix}`]: [...brokerSymbols],
+      [`algoOpenCount${suffix}`]: brokerSymbols.size,
+      [`algoDeployedCapital${suffix}`]: Math.round(brokerDeployed * 100) / 100,
     },
     { merge: true }
   );

@@ -379,6 +379,10 @@ function LiveTradingContent() {
   const liveCapitalLimit = resolveLiveCapitalLimit(appSettings);
   /** Algo-only deployed ₹ — existing Zerodha holdings do not count toward the ₹50k cap. */
   const [algoDeployed, setAlgoDeployed] = useState(0);
+  const [brokerQuota, setBrokerQuota] = useState<{
+    zerodha?: { deployed: number; remaining: number; openCount: number; ok: boolean };
+    dhan?: { deployed: number; remaining: number; openCount: number; ok: boolean };
+  }>({});
   const liveDeployed = algoDeployed;
   const liveRemaining = Math.max(0, liveCapitalLimit - liveDeployed);
   const algoCapitalPositions = useMemo(
@@ -388,10 +392,47 @@ function LiveTradingContent() {
 
   useEffect(() => {
     if (!user) return;
-    void getLiveAlgoQuota()
-      .then((q) => setAlgoDeployed(q.deployed))
-      .catch(() => setAlgoDeployed(0));
-  }, [user, orders.length]);
+    void user
+      .getIdToken()
+      .then((token) =>
+        fetch("/api/live/algo-quota", {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      )
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "quota unavailable");
+        const zerodha = data.brokers?.zerodha;
+        const dhan = data.brokers?.dhan;
+        setBrokerQuota({
+          zerodha: zerodha
+            ? {
+                deployed: Number(zerodha.deployed) || 0,
+                remaining: Number(zerodha.remaining) || 0,
+                openCount: Number(zerodha.openCount) || 0,
+                ok: Boolean(zerodha.ok),
+              }
+            : undefined,
+          dhan: dhan
+            ? {
+                deployed: Number(dhan.deployed) || 0,
+                remaining: Number(dhan.remaining) || 0,
+                openCount: Number(dhan.openCount) || 0,
+                ok: Boolean(dhan.ok),
+              }
+            : undefined,
+        });
+        const selected = isDhanSelected
+          ? Number(dhan?.deployed) || 0
+          : Number(zerodha?.deployed) || 0;
+        setAlgoDeployed(selected);
+      })
+      .catch(() => {
+        void getLiveAlgoQuota()
+          .then((q) => setAlgoDeployed(q.deployed))
+          .catch(() => setAlgoDeployed(0));
+      });
+  }, [user, orders.length, isDhanSelected]);
 
   async function loadAccounts() {
     setLoadingAccounts(true);
@@ -1502,9 +1543,16 @@ function LiveTradingContent() {
         <div className="mb-4 rounded-lg border border-emerald-200 bg-white/80 px-4 py-3 text-xs text-emerald-950">
           <span className="font-medium">Position sizing: </span>
           ₹{liveOrderNotional.toLocaleString("en-IN")} / trade · ₹
-          {liveCapitalLimit.toLocaleString("en-IN")} algo cap · deployed ₹
-          {Math.round(liveDeployed).toLocaleString("en-IN")} · remaining ₹
-          {Math.round(liveRemaining).toLocaleString("en-IN")}
+          {liveCapitalLimit.toLocaleString("en-IN")} cap per broker
+          {brokerQuota.zerodha?.ok
+            ? ` · Zerodha deployed ₹${Math.round(brokerQuota.zerodha.deployed).toLocaleString("en-IN")} · remaining ₹${Math.round(brokerQuota.zerodha.remaining).toLocaleString("en-IN")}`
+            : ""}
+          {brokerQuota.dhan?.ok
+            ? ` · Dhan deployed ₹${Math.round(brokerQuota.dhan.deployed).toLocaleString("en-IN")} · remaining ₹${Math.round(brokerQuota.dhan.remaining).toLocaleString("en-IN")}`
+            : ""}
+          {!brokerQuota.zerodha?.ok && !brokerQuota.dhan?.ok
+            ? ` · deployed ₹${Math.round(liveDeployed).toLocaleString("en-IN")} · remaining ₹${Math.round(liveRemaining).toLocaleString("en-IN")}`
+            : ""}
           {" · "}
           <Link href="/settings?tab=live" className="underline font-medium">
             Settings

@@ -119,6 +119,7 @@ type PlaceInput = {
   settings: LiveCapitalSettings & {
     liveAutoTradingEnabled?: boolean;
     liveRuleEnforceCapitalLimits?: boolean;
+    liveMaxPositions?: number;
   };
   qty?: number;
   positions?: { qty?: number; avgPrice?: number; average_price?: number }[];
@@ -192,6 +193,24 @@ async function placeOnOneBroker(
   let sellEntryPrice = 0;
 
   if (input.side === "BUY") {
+    const symbol = input.symbol.trim().toUpperCase();
+    if (book.openSymbols.has(symbol)) {
+      return {
+        broker,
+        ok: false,
+        skipped: true,
+        message: `Already holding ${symbol} on ${broker}`,
+      };
+    }
+    const maxPositions = Math.floor(Number(input.settings.liveMaxPositions) || 0);
+    if (maxPositions > 0 && book.openCount >= maxPositions) {
+      return {
+        broker,
+        ok: false,
+        skipped: true,
+        message: `Max positions (${maxPositions}) reached on ${broker}`,
+      };
+    }
     if (qty <= 0) {
       qty = qtyForLiveNotional(notional, price);
     }
@@ -421,6 +440,7 @@ async function placeOnOneBroker(
         qty,
         price,
         kiteUserId: book.kiteUserId || book.dhanClientId,
+        broker,
       });
     }
 
@@ -502,13 +522,12 @@ export async function placeLiveAlgoOrder(
 
   const brokers = await resolveLiveBrokerList(db, appUserId);
   const brokerResults: NonNullable<LiveAlgoOrderResult["brokerResults"]> = [];
-  let capitalUpdated = false;
 
   for (const broker of brokers) {
     const result = await placeOnOneBroker(db, appUserId, broker, input, {
-      // Shared algo capital counter — only bump once when dual-routing.
-      updateCapital: !capitalUpdated,
-      enforceCapital: !capitalUpdated,
+      // Each broker has its own ₹ cap, open symbols, and fill counter.
+      updateCapital: true,
+      enforceCapital: true,
     });
     brokerResults.push({
       broker: result.broker,
@@ -518,7 +537,6 @@ export async function placeLiveAlgoOrder(
       message: result.message,
       qty: result.qty,
     });
-    if (result.ok) capitalUpdated = true;
   }
 
   const okResults = brokerResults.filter((r) => r.ok);

@@ -36,7 +36,8 @@ import {
   buildRankedPaperSellQueue,
   rankBuyOpinions,
 } from "@/lib/portfolio/portfolio-manager";
-import { algoCapitalBook, loadLiveBook } from "@/lib/live-trading/live-book";
+import { loadLiveBook, loadLiveBookForBroker, type LiveBook } from "@/lib/live-trading/live-book";
+import { resolveLiveBrokerList } from "@/lib/brokers/resolve-active";
 import { detectStrategyConflicts } from "@/lib/portfolio/conflict-detector";
 import { resolvePaperStartingBalance, formatBuyStrength } from "@/lib/paper-trading/balance";
 import { computePnlBreakdown } from "@/lib/portfolio/compute-portfolio";
@@ -1617,18 +1618,27 @@ export async function runStrategiesForUser(
       "Live auto trading switch is OFF"
     );
   } else {
-    const liveBook = await loadLiveBook(db, userId);
-    if (!liveBook.ok) {
-      bumpReason(
-        diagnostics.skipReasons,
-        liveBook.message || "Live book unavailable"
-      );
-      addScanDetail(
-        diagnostics,
-        "liveSkip",
-        "—",
-        liveBook.message || "Live book unavailable"
-      );
+    const liveBrokerIds = await resolveLiveBrokerList(db, userId);
+    const liveBooks: LiveBook[] = [];
+    for (const broker of liveBrokerIds) {
+      const book = await loadLiveBookForBroker(db, userId, broker);
+      if (book.ok) liveBooks.push(book);
+      else {
+        bumpReason(
+          diagnostics.skipReasons,
+          book.message || `${broker} live book unavailable`
+        );
+        addScanDetail(
+          diagnostics,
+          "liveSkip",
+          "—",
+          book.message || `${broker} live book unavailable`
+        );
+      }
+    }
+    const liveBook = liveBooks[0];
+    if (!liveBook) {
+      bumpReason(diagnostics.skipReasons, "Live book unavailable");
     } else {
       const liveAutomation = resolveAutomationSettings(userSettings, "live");
       const liveMaxPositions =
@@ -1640,22 +1650,31 @@ export async function runStrategiesForUser(
         userSettings,
         "liveRulePreferStrongSectors"
       );
+      const sharedOpen = new Set(
+        [...liveBook.openSymbols].filter((symbol) =>
+          liveBooks.every((book) => book.openSymbols.has(symbol))
+        )
+      );
+      const liveOpenCount = Math.min(...liveBooks.map((book) => book.openCount));
 
       const liveQueue = buildRankedLiveBuyQueue(
         opinions,
-        liveBook.openSymbols,
+        sharedOpen,
         regimeSnapshot,
         sectorBias
       );
       const liveSelect = selectTopBuyDecisionsForScan(liveQueue, {
-        openPositionCount: liveBook.openCount,
+        openPositionCount: liveOpenCount,
         maxPositions: liveMaxPositions,
         minBuySignalCount: liveMinBuySignals,
         requireStrongSector: livePreferStrong,
         sectorBoardReady: sectorBias != null,
       });
 
-      const liveSummary = `Live algo slots ${liveSelect.slotsToFill} · open ${liveBook.openCount}/${liveMaxPositions} · algo deployed ₹${Math.round(liveBook.deployed)} · trades today ${liveBook.tradesToday}`;
+      const deployedSummary = liveBooks
+        .map((book) => `${book.broker} ₹${Math.round(book.deployed)}`)
+        .join(" · ");
+      const liveSummary = `Live algo slots ${liveSelect.slotsToFill} · open ${liveOpenCount}/${liveMaxPositions} · ${deployedSummary} · trades today ${liveBook.tradesToday}`;
       bumpReason(diagnostics.skipReasons, liveSummary);
 
       for (const skip of liveSelect.skippedQuality) {
@@ -1678,9 +1697,7 @@ export async function runStrategiesForUser(
       }
 
       let livePlaced = 0;
-      const liveOpen = new Set(liveBook.openSymbols);
-      let liveOpenCount = liveBook.openCount;
-      let liveDeployed = liveBook.deployed;
+      const liveOpen = new Set(sharedOpen);
 
       for (const decision of liveSelect.toExecute) {
         if (livePlaced >= liveSelect.slotsToFill) break;
@@ -1765,7 +1782,6 @@ export async function runStrategiesForUser(
           continue;
         }
 
-        const capitalBook = algoCapitalBook(liveDeployed);
         const liveBuyReason =
           decision.signalReason ||
           `${decision.buySignalCount ?? 1} signals`;
@@ -1778,14 +1794,13 @@ export async function runStrategiesForUser(
           settings: {
             liveOrderNotional: userSettings.liveOrderNotional,
             liveCapitalLimit: userSettings.liveCapitalLimit,
+            liveMaxPositions,
             liveAutoTradingEnabled: true,
             liveRuleEnforceCapitalLimits: isLiveRuleOn(
               userSettings,
               "liveRuleEnforceCapitalLimits"
             ),
           },
-          positions: capitalBook.positions,
-          holdings: capitalBook.holdings,
           strategyName: decision.ownerStrategyName,
           reason: liveBuyReason,
         });
@@ -1793,10 +1808,16 @@ export async function runStrategiesForUser(
         if (liveResult.ok) {
           livePlaced += 1;
           diagnostics.liveSignals += 1;
-          liveOpen.add(sym);
-          liveOpenCount += 1;
+          const brokerResults = liveResult.brokerResults ?? [];
+          const everyBrokerCovered =
+            brokerResults.length > 0 &&
+            brokerResults.every(
+              (result) =>
+                result.ok ||
+                /Already holding/i.test(result.message || "")
+            );
+          if (everyBrokerCovered) liveOpen.add(sym);
           const fillQty = liveResult.qty ?? 0;
-          liveDeployed += fillQty * decision.price;
           const liveStrategy =
             decision.ownerStrategyName ||
             decision.signalReason ||
@@ -1847,13 +1868,15 @@ export async function runStrategiesForUser(
             decision.symbol,
             liveResult.message
           );
-          if (
-            /capital limit|No live capital|per-trade limit|No server Kite token|ENABLE_LIVE/i.test(
-              liveResult.message
-            )
-          ) {
-            break;
-          }
+          const brokerResults = liveResult.brokerResults ?? [];
+          const allBrokersBlocked =
+            brokerResults.length > 0 &&
+            brokerResults.every((result) =>
+              /capital limit|No live capital|Max positions|per-trade limit|No server Kite token|ENABLE_LIVE/i.test(
+                result.message || ""
+              )
+            );
+          if (allBrokersBlocked) break;
         }
       }
     }

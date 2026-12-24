@@ -12,12 +12,14 @@ export interface LiveCapitalSettings {
 }
 
 export interface LivePositionLike {
+  symbol?: string;
   qty: number;
   avgPrice?: number;
   average_price?: number;
 }
 
 export interface LiveHoldingLike {
+  symbol?: string;
   qty?: number;
   quantity?: number;
   avgPrice?: number;
